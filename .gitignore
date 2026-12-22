@@ -1,0 +1,8 @@
+.godot/
+.venv/
+export/
+*.tmp
+.vibe/.turn-count
+build/
+dl/
+__pycache__/
