@@ -157,7 +157,11 @@ func _clear() -> void:
 	_waited_seconds = 0.0
 	_ring.release()
 	var best := _best_seconds[_level_number - 1]
-	var is_new_record := best == BestStore.NO_RECORD or _run_seconds < best
+	# 不合理的時間（超過一天）不能記，記了之後別關的紀錄也會跟著存不了
+	var is_new_record := (
+		BestStore.is_believable(_run_seconds)
+		and (best == BestStore.NO_RECORD or _run_seconds < best)
+	)
 	var is_saved := true
 	if is_new_record:
 		_best_seconds[_level_number - 1] = _run_seconds

@@ -70,6 +70,11 @@ static func save_times(times: PackedFloat64Array) -> bool:
 		push_error("BestStore.save_times：寫檔失敗，錯誤碼 %d" % FileAccess.get_open_error())
 		return false
 	file.store_string(text)
+	file.close()
+	# 內容很短，會先放在緩衝區，磁碟滿了要到關檔才寫失敗，所以讀回來比對才算數
+	if FileAccess.get_file_as_string(SAVE_PATH) != text:
+		push_error("BestStore.save_times：存檔沒有寫成功")
+		return false
 	return true
 
 
