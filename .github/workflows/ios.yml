@@ -42,7 +42,7 @@ jobs:
           HAS_P12: ${{ secrets.APPLE_DIST_P12_BASE64 != '' }}
           HAS_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD != '' }}
           HAS_TEAM: ${{ secrets.APPLE_TEAM_ID != '' }}
-          HAS_KEY: ${{ secrets.ASC_KEY_P8_BASE64 != '' || secrets.ASC_PRIVATE_KEY != '' }}
+          HAS_KEY: ${{ secrets.ASC_KEY_P8_BASE64 != '' || secrets.ASC_PRIVATE_KEY != '' || secrets.ASC_KEY_P8 != '' }}
           HAS_KEY_ID: ${{ secrets.ASC_KEY_ID != '' }}
           HAS_ISSUER: ${{ secrets.ASC_ISSUER_ID != '' }}
         run: |
@@ -50,7 +50,7 @@ jobs:
           [ "$HAS_P12" = "true" ] || MISSING="$MISSING APPLE_DIST_P12_BASE64"
           [ "$HAS_P12_PASSWORD" = "true" ] || MISSING="$MISSING APPLE_DIST_P12_PASSWORD"
           [ "$HAS_TEAM" = "true" ] || MISSING="$MISSING APPLE_TEAM_ID"
-          [ "$HAS_KEY" = "true" ] || MISSING="$MISSING ASC_KEY_P8_BASE64（或 ASC_PRIVATE_KEY）"
+          [ "$HAS_KEY" = "true" ] || MISSING="$MISSING ASC_KEY_P8_BASE64（或 ASC_PRIVATE_KEY、ASC_KEY_P8）"
           [ "$HAS_KEY_ID" = "true" ] || MISSING="$MISSING ASC_KEY_ID"
           [ "$HAS_ISSUER" = "true" ] || MISSING="$MISSING ASC_ISSUER_ID"
           if [ -n "$MISSING" ]; then
@@ -209,7 +209,7 @@ jobs:
       - name: 還原 App Store Connect API 金鑰
         if: ${{ !inputs.compile_only }}
         env:
-          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 || secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 || secrets.ASC_PRIVATE_KEY || secrets.ASC_KEY_P8 }}
         run: |
           set -euo pipefail
           bash tools/ios/restore_asc_key.sh "$AUTH_KEY_PATH"
@@ -274,7 +274,7 @@ jobs:
       BUILD_NUMBER: ${{ github.run_number }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 || secrets.ASC_PRIVATE_KEY }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 || secrets.ASC_PRIVATE_KEY || secrets.ASC_KEY_P8 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
