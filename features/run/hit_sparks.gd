@@ -1,7 +1,7 @@
 class_name HitSparks
 extends Node3D
 ## 碰到那一下的電火花：往四面噴的火星、幾道亂跳的電弧、一團白光。
-## 過關時在終點的小燈上噴一把金色的火星。純裝飾，不參與判定。
+## 破紀錄時在環旁邊噴一把金色的火星。純裝飾，不參與判定。
 ##
 ## 火星自己算位置（不用引擎的粒子），因為要它們貼著畫面飛、拉成一條一條的。
 
@@ -19,7 +19,7 @@ const SPARK_SHORTEST := 0.03
 ## 顏色乘超過 1，後製的光暈才會把它暈開
 const HIT_COLOR := Color(3.0, 2.4, 1.2)
 const CHEER_COLOR := Color(2.4, 1.7, 0.5)
-## 過關的火星往上噴，散開的角度比較窄
+## 破紀錄的火星往上噴，散開的角度比較窄
 const CHEER_SPREAD := 1.1
 ## 畫在所有東西前面
 const FRONT_DEPTH := 0.4
@@ -117,14 +117,14 @@ func burst_hit(contact: Vector3) -> void:
 	_flash_light.position = Vector3(contact.x, contact.y, FRONT_DEPTH)
 
 
-## 過關的時候叫：從 source 往上噴金色的火星。
+## 破紀錄的時候叫：從 source 往上噴金色的火星。
 func burst_cheer(source: Vector3) -> void:
 	_contact = source
 	_spark_color = CHEER_COLOR
 	_launch_sparks(Vector2(0.0, 1.0), CHEER_SPREAD)
 
 
-## 換關的時候叫：還沒飛完的火花全部收掉。
+## 重來的時候叫：還沒飛完的火花全部收掉。
 func clear() -> void:
 	_spark_left = 0.0
 	_bolt_left = 0.0

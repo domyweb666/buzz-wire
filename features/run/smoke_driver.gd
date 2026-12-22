@@ -2,84 +2,65 @@ extends Node
 ## 自動試玩：用假的觸控事件帶著環走，存截圖，檢查規則有沒有照做，最後把結果印出來。
 ## 這個工具不會寫玩家的最佳紀錄。
 ##
-## 用法：godot --path . res://features/run/smoke.tscn -- <截圖資料夾> <模式> <第幾關> <走了幾秒時截圖>
-## 模式 follow：沿鐵絲走到終點。檢查過關、時間有記、點一下進下一關（最後一關是全部過關，再點回第一關）。
-## 模式 offwire：走一小段後把環拉離鐵絲。檢查立刻失敗、太早點沒反應、等夠久點一下重來同一關。
+## 用法：godot --path . res://features/run/smoke.tscn -- <截圖資料夾> <模式> <種子> <走幾秒>
+## 模式 follow：沿鐵絲撿光點走完指定秒數。檢查還活著、有撿到、倍數有上升，量每一格花多久。
+## 模式 offwire：走完指定秒數後把環拉離鐵絲。檢查立刻結束、太早點沒反應、等夠久點一下重來。
+## 模式 idle：走完指定秒數後按著不動。檢查會沒電結束。
 
-const MODES: Array[String] = ["follow", "offwire"]
-const STATE_NAMES: Array[String] = ["PLAYING", "FAILED", "CLEARED", "ALL_CLEARED"]
-## offwire 模式先正常走這麼久才拉開
-const PULL_AWAY_AFTER_SECONDS := 1.5
-## 走這麼久還沒有結果就當成卡住
-const TIME_LIMIT_SECONDS := 240.0
+const MODES: Array[String] = ["follow", "offwire", "idle"]
+const PULL_PIXELS := Vector2(12.0, -12.0)
+## 走完之後等結束最多等這麼久
+const ENDING_LIMIT_SECONDS := 25.0
 ## 結果畫面出來之後等這麼久再點，要比 Game.NEXT_DELAY_SECONDS 長
 const PATIENT_WAIT_SECONDS := 0.9
 ## 送出觸控事件之後等幾格，讓遊戲收到並處理完
 const SETTLE_FRAMES := 3
+const SHOTS := 4
+const LONGEST_FRAME_SECONDS := 1.0 / 30.0
 
 var _game: Game
 var _shots_folder := ""
 var _mode := ""
-var _level := 0
-var _shot_at_seconds := 0.0
+var _run_seed := 0
+var _walk_seconds := 0.0
 var _finger := Vector2.ZERO
-## 試玩開始之前這一關的最佳時間
-var _best_before := 0.0
-var _problems: PackedStringArray = PackedStringArray()
+var _frame_seconds := PackedFloat32Array()
+var _problems := PackedStringArray()
 
 
 func _ready() -> void:
 	if not _read_arguments(OS.get_cmdline_user_args()):
-		push_error("smoke_driver：要給 截圖資料夾 模式(follow/offwire) 第幾關 走了幾秒時截圖")
+		push_error("smoke_driver：要給 截圖資料夾 模式(follow/offwire/idle) 種子 走幾秒")
 		get_tree().quit(2)
 		return
 	_game = (load("res://features/run/main.tscn") as PackedScene).instantiate() as Game
-	# 一定要在遊戲開始之前關掉，試玩的時間才不會蓋掉玩家的最佳紀錄
+	# 一定要在遊戲開始之前關掉，試玩的分數才不會蓋掉玩家的最佳紀錄
 	_game.saves_records = false
 	add_child(_game)
-	_game.start_level(_level)
-	_best_before = _game.best_seconds(_level)
-	await _walk()
-	var reached := _game.state()
-	var seconds := _game.run_seconds()
-	_send_touch(false)
-	# 等幾格再截，碰到的火花才飛得開
+	_game.start_run(_run_seed)
 	await _wait_frames(SETTLE_FRAMES)
-	await _save_shot(STATE_NAMES[reached].to_lower())
+	await _save_shot("start")
+	await _walk()
+	var walked := _game.rules()
 	if _mode == "follow":
-		await _check_cleared(reached, seconds)
+		_expect(not _game.is_over(), "照著光點走應該還活著，結果第 %.1f 公尺結束" % walked.furthest_meters)
+		_expect(walked.picked_count > 0 and walked.multiplier() > 1, "應該撿得到光點、倍數會上升")
 	else:
-		await _check_failed(reached)
-	for problem: String in _problems:
-		printerr("SMOKE 不對：%s" % problem)
-	print(
-		(
-			"SMOKE mode=%s level=%d result=%s seconds=%.3f best=%.3f then_level=%d then_state=%s problems=%d"
-			% [
-				_mode,
-				_level,
-				STATE_NAMES[reached],
-				seconds,
-				_game.best_seconds(_level),
-				_game.level_number(),
-				STATE_NAMES[_game.state()],
-				_problems.size()
-			]
-		)
-	)
+		await _end_and_restart()
+	_report(walked)
 	get_tree().quit(0 if _problems.is_empty() else 1)
 
 
 func _read_arguments(arguments: PackedStringArray) -> bool:
-	if arguments.size() != 4:
+	if arguments.size() != 4 or not MODES.has(arguments[1]):
+		return false
+	if not arguments[2].is_valid_int() or not arguments[3].is_valid_float():
 		return false
 	_shots_folder = arguments[0]
 	_mode = arguments[1]
-	if not MODES.has(_mode) or not arguments[2].is_valid_int() or not arguments[3].is_valid_float():
-		return false
-	_level = arguments[2].to_int()
-	_shot_at_seconds = arguments[3].to_float()
-	return _level >= 1 and _level <= LevelCatalog.count() and _shot_at_seconds >= 0.0
+	_run_seed = arguments[2].to_int()
+	_walk_seconds = arguments[3].to_float()
+	return _walk_seconds > 0.0
 
 
 func _expect(is_true: bool, what: String) -> void:
@@ -87,58 +68,71 @@ func _expect(is_true: bool, what: String) -> void:
 		_problems.append(what)
 
 
-## 按住環一路拖，直到這一關有結果（過關或失敗）或超過時間。
 func _walk() -> void:
-	await _wait_frames(SETTLE_FRAMES)
-	_finger = _game.ring_screen_point()
+	var player := SimPlayer.new(&"perfect", _run_seed)
+	_finger = _game.screen_point(_game.rules().ring.center)
 	_send_touch(true)
-	var walked_seconds := 0.0
-	var is_shot_saved := false
-	while _game.state() == Game.State.PLAYING and walked_seconds < TIME_LIMIT_SECONDS:
+	var seconds := 0.0
+	var shots := 0
+	while not _game.is_over() and seconds < _walk_seconds:
 		await get_tree().process_frame
 		var delta := get_process_delta_time()
-		walked_seconds += delta
-		if _mode == "offwire" and walked_seconds >= PULL_AWAY_AFTER_SECONDS:
-			_send_drag(SimPlayer.pull_away_move(_game, delta))
-		else:
-			_send_drag(SimPlayer.follow_move(_game, delta))
-		if not is_shot_saved and walked_seconds >= _shot_at_seconds:
-			is_shot_saved = true
-			await _save_shot("play")
+		_frame_seconds.append(delta)
+		delta = minf(delta, LONGEST_FRAME_SECONDS)
+		seconds += delta
+		var rules := _game.rules()
+		var target := _game.screen_point(player.next_target(rules, delta))
+		_send_drag(target - _game.screen_point(rules.ring.center))
+		if seconds >= _walk_seconds * float(shots + 1) / float(SHOTS):
+			shots += 1
+			await _save_shot("play%d" % shots)
 
 
-func _check_cleared(reached: Game.State, seconds: float) -> void:
-	var is_last_level := _level == LevelCatalog.count()
-	var wanted := Game.State.ALL_CLEARED if is_last_level else Game.State.CLEARED
-	_expect(reached == wanted, "走到終點應該是 %s，結果是 %s" % [STATE_NAMES[wanted], STATE_NAMES[reached]])
-	_expect(seconds > 0.0, "過關的時間應該大於 0")
-	var best := _game.best_seconds(_level)
-	_expect(best > 0.0 and best <= seconds, "這一關的最佳時間應該記下來，而且不比這次慢")
+func _end_and_restart() -> void:
+	var waited := 0.0
+	while not _game.is_over() and waited < ENDING_LIMIT_SECONDS:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+		if _mode == "offwire":
+			_send_drag(PULL_PIXELS)
+	var wanted := RunRules.Ending.TOUCHED if _mode == "offwire" else RunRules.Ending.EMPTY
+	var ending := _game.rules().ending
+	_expect(ending == wanted, "結束的原因應該是 %d，結果是 %d" % [wanted, ending])
+	_send_touch(false)
+	await _wait_frames(SETTLE_FRAMES)
+	await _save_shot("ending")
 	await _tap()
-	_expect(_game.state() == reached, "結果畫面剛出來就點，不應該有反應")
+	_expect(_game.is_over(), "結束畫面剛出來就點，不應該有反應")
 	await get_tree().create_timer(PATIENT_WAIT_SECONDS).timeout
+	await _save_shot("card")
 	await _tap()
-	var next_level := 1 if is_last_level else _level + 1
-	_expect(_game.level_number() == next_level, "點一下應該進第 %d 關" % next_level)
-	_expect(_game.state() == Game.State.PLAYING, "進下一關之後應該可以玩")
-	_expect(is_zero_approx(_game.run_seconds()), "新的一關計時要從 0 開始")
-	await _save_shot("next")
-
-
-func _check_failed(reached: Game.State) -> void:
-	_expect(reached == Game.State.FAILED, "拉離鐵絲應該失敗，結果是 %s" % STATE_NAMES[reached])
-	await _tap()
-	_expect(_game.state() == Game.State.FAILED, "失敗畫面剛出來就點，不應該有反應")
-	await get_tree().create_timer(PATIENT_WAIT_SECONDS).timeout
-	# 失敗的卡片比碰到的那一刻晚一點才出來，等夠久之後再截一張才看得到
-	await _save_shot("failed_card")
-	await _tap()
-	_expect(_game.state() == Game.State.PLAYING, "等夠久點一下應該重來")
-	_expect(_game.level_number() == _level, "重來的應該是同一關")
-	_expect(is_zero_approx(_game.ring_meters()), "重來之後環要回到起點")
-	_expect(is_zero_approx(_game.run_seconds()), "重來之後計時要從 0 開始")
-	_expect(_game.best_seconds(_level) == _best_before, "失敗不應該動到最佳時間")
+	_expect(not _game.is_over(), "等夠久點一下應該重來")
+	_expect(_game.rules().score() == 0, "重來之後分數要從 0 開始")
+	_expect(_game.rules().power == RunRules.FULL_POWER, "重來之後電量要是滿的")
 	await _save_shot("restarted")
+
+
+func _report(rules: RunRules) -> void:
+	for problem: String in _problems:
+		printerr("SMOKE 不對：%s" % problem)
+	_frame_seconds.sort()
+	var frames := _frame_seconds.size()
+	print(
+		(
+			"SMOKE %s seed=%d meters=%.1f score=%d chain=%d ms_p50=%.1f p99=%.1f max=%.1f bad=%d"
+			% [
+				_mode,
+				_run_seed,
+				rules.furthest_meters,
+				rules.score(),
+				rules.longest_chain,
+				_frame_seconds[frames / 2] * 1000.0,
+				_frame_seconds[frames * 99 / 100] * 1000.0,
+				_frame_seconds[frames - 1] * 1000.0,
+				_problems.size()
+			]
+		)
+	)
 
 
 func _wait_frames(frames: int) -> void:
@@ -159,7 +153,7 @@ func _send_touch(is_pressed: bool) -> void:
 	touch.index = 0
 	touch.position = _finger
 	touch.pressed = is_pressed
-	Input.parse_input_event(touch)
+	_send(touch)
 
 
 func _send_drag(move: Vector2) -> void:
@@ -167,13 +161,18 @@ func _send_drag(move: Vector2) -> void:
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = _finger
-	Input.parse_input_event(drag)
+	_send(drag)
+
+
+## 馬上送到，不等下一格：不然模擬玩家看到的環永遠慢一格，會越拖越歪。
+func _send(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func _save_shot(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
-	var shot_path := "%s/%s_level%d_%s.png" % [_shots_folder, _mode, _level, label]
-	var result := image.save_png(shot_path)
-	if result != OK:
+	var shot_path := "%s/%s_%s.png" % [_shots_folder, _mode, label]
+	if image.save_png(shot_path) != OK:
 		_problems.append("截圖存不了 %s" % shot_path)

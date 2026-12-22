@@ -5,7 +5,7 @@ extends Node3D
 ## 這個節點的「上下」就是環的長軸：圈直立在這條軸上，握把平常從下面那一端往外伸。
 ## 握把換到另一端時不會瞬間跳過去：握把有自己的角度，沿著圈的外緣從下方滑到另一端。環本身不受影響。
 ## 圈其實是一個正圓，稍微轉向鏡頭，所以看起來是窄橢圓；前半圈在鐵絲前面，後半圈被鐵絲擋住。
-## 長軸方向的大小就是判定用的 INNER_RADIUS 和 OUTER_RADIUS。握把、手、光暈只是樣子，不參與判定。
+## 長軸方向的大小就是判定用的那個洞的半徑（resize 給的）。握把、手、光暈只是樣子，不參與判定。
 
 ## 圈轉向鏡頭多少（弧度）。0 是完全側面（只剩一條線），越大橢圓越胖。
 const HOOP_TURN := 0.42
@@ -47,7 +47,7 @@ const HOOP_ROUGHNESS := 0.22
 ## 環自己發一點光，在暗的背景上線條才夠明顯
 const HOOP_SELF_GLOW := 0.45
 const GLOW_SHADER := preload("res://features/wire/glow_tube.gdshader")
-## 光暈比環的線條往內外各多伸出這麼遠。只是光，環的大小還是 INNER_RADIUS 和 OUTER_RADIUS。
+## 光暈比環的線條往內外各多伸出這麼遠。只是光，環的大小還是判定用的那一個。
 const HALO_REACH := 0.045
 const HALO_IDLE := 0.3
 ## 按住拖動的時候光暈比較亮
@@ -56,6 +56,9 @@ const HALO_HURT := 1.2
 ## 光暈每秒往目標亮度靠近的快慢
 const HALO_FADE_SPEED := 8.0
 
+var _inner_radius := RingController.INNER_RADIUS
+var _hoop_mesh: TorusMesh
+var _halo_mesh: TorusMesh
 var _hoop_material: StandardMaterial3D
 var _halo_material: ShaderMaterial
 var _halo_strength := HALO_IDLE
@@ -73,8 +76,11 @@ var _shake_left := 0.0
 func _ready() -> void:
 	_hoop_material = new_hoop_material()
 	_halo_material = new_halo_material()
-	add_child(_new_hoop(0.0, _hoop_material))
-	add_child(_new_hoop(HALO_REACH, _halo_material))
+	_hoop_mesh = TorusMesh.new()
+	_halo_mesh = TorusMesh.new()
+	add_child(_new_hoop(_hoop_mesh, _hoop_material))
+	add_child(_new_hoop(_halo_mesh, _halo_material))
+	_fit_hoops()
 	_add_handle()
 
 
@@ -132,6 +138,14 @@ func aim(axis: Vector3) -> void:
 	_handle_wanted = wrapf(rotation.z, -PI, PI)
 
 
+## 洞的半徑變了就重做圈的模型。沒變就什麼都不做，所以每一格都可以叫。
+func resize(inner_radius: float) -> void:
+	if is_equal_approx(inner_radius, _inner_radius):
+		return
+	_inner_radius = inner_radius
+	_fit_hoops()
+
+
 ## 光暈的三種亮度：平常、按住、碰到。碰到的時候整個環變紅。
 func show_state(is_held: bool, is_hurt: bool) -> void:
 	_halo_wanted = HALO_HELD if is_held else HALO_IDLE
@@ -157,25 +171,31 @@ func _turn_handle(delta: float) -> void:
 	# 握把裝在環底下，環的角度要先扣掉
 	var from_axis := _handle_angle + shake - rotation.z
 	_handle.rotation.z = from_axis
-	var slide := hoop_edge(from_axis) - RingController.OUTER_RADIUS
+	var slide := _hoop_edge(from_axis) - RingController.OUTER_RADIUS
 	_handle.position = Vector3(sin(from_axis), -cos(from_axis), 0.0) * slide
 	_handle.position.z = HANDLE_DEPTH
 
 
 ## 從環心往偏離長軸 from_axis 的方向看，圈的外緣有多遠。圈在畫面上是一個窄橢圓。
-static func hoop_edge(from_axis: float) -> float:
-	var long_half := RingController.OUTER_RADIUS
-	var hoop_middle := RingController.INNER_RADIUS + RingController.THICKNESS
+func _hoop_edge(from_axis: float) -> float:
+	var long_half := _inner_radius + RingController.THICKNESS * 2.0
+	var hoop_middle := _inner_radius + RingController.THICKNESS
 	var short_half := hoop_middle * sin(HOOP_TURN) + RingController.THICKNESS
 	var across := Vector2(short_half * cos(from_axis), long_half * sin(from_axis))
 	return long_half * short_half / across.length()
 
 
-## 一個立在長軸上、稍微轉向鏡頭的甜甜圈。extra 是線條往內外各加胖多少（光暈用）。
-func _new_hoop(extra: float, material: Material) -> MeshInstance3D:
-	var torus := TorusMesh.new()
-	torus.inner_radius = RingController.INNER_RADIUS - extra
-	torus.outer_radius = RingController.OUTER_RADIUS + extra
+## 圈的模型照現在的洞重做。光暈那一圈線條往內外各胖一點。
+func _fit_hoops() -> void:
+	var outer_radius := _inner_radius + RingController.THICKNESS * 2.0
+	_hoop_mesh.inner_radius = _inner_radius
+	_hoop_mesh.outer_radius = outer_radius
+	_halo_mesh.inner_radius = _inner_radius - HALO_REACH
+	_halo_mesh.outer_radius = outer_radius + HALO_REACH
+
+
+## 一個立在長軸上、稍微轉向鏡頭的甜甜圈。
+func _new_hoop(torus: TorusMesh, material: Material) -> MeshInstance3D:
 	var hoop := MeshInstance3D.new()
 	hoop.mesh = torus
 	hoop.material_override = material

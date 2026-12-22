@@ -28,6 +28,8 @@ class Spot:
 	var axis: Vector3 = Vector3.UP
 	var is_touching: bool = false
 	var is_at_end: bool = false
+	## 鐵絲從離環心多遠的地方穿過去（沿長軸，有正負）
+	var offset: float = 0.0
 	## 碰到的時候，是環的哪裡碰到的
 	var contact: Vector3 = Vector3.ZERO
 
@@ -38,9 +40,13 @@ static func axis_at(path: WirePath, meters: float) -> Vector3:
 	return Vector3(-heading.y, heading.x, 0.0)
 
 
-## 碰到或走到終點就停在那一步，後面沒走的不算。
+## 碰到或走到終點就停在那一步，後面沒走的不算。inner_radius 是環的洞現在多大。
 static func sweep(
-	path: WirePath, from_meters: float, from_center: Vector3, to_center: Vector3
+	path: WirePath,
+	from_meters: float,
+	from_center: Vector3,
+	to_center: Vector3,
+	inner_radius: float
 ) -> Spot:
 	var spot := Spot.new()
 	spot.meters = from_meters
@@ -51,7 +57,7 @@ static func sweep(
 		spot.center = from_center.lerp(to_center, float(index) / float(steps))
 		var nearest := path.nearest(spot.center, spot.meters, SEARCH_WINDOW_METERS)
 		spot.axis = axis_at(path, nearest.meters)
-		_judge(path, nearest, spot)
+		_judge(path, nearest, spot, inner_radius)
 		if spot.is_touching:
 			return spot
 		spot.meters = nearest.meters
@@ -62,18 +68,21 @@ static func sweep(
 
 
 ## 環在 spot 的位置和方向有沒有碰到，結果寫回 spot。
-static func _judge(path: WirePath, nearest: WirePath.Nearest, spot: Spot) -> void:
+static func _judge(
+	path: WirePath, nearest: WirePath.Nearest, spot: Spot, inner_radius: float
+) -> void:
 	var offset := path.thread_offset(spot.center, spot.axis, nearest.meters, THREAD_WINDOW_METERS)
 	# 鐵絲沒有穿過環（環心超出鐵絲的頭或尾，或整個離開鐵絲）：改看鐵絲離環心多遠
 	if is_inf(offset):
 		var is_on_plus_side := (nearest.point - spot.center).dot(spot.axis) >= 0.0
 		offset = nearest.distance if is_on_plus_side else -nearest.distance
-	if WireCollision.ring_touches_wire(offset, RingController.INNER_RADIUS, WirePath.RADIUS):
+	spot.offset = offset
+	if WireCollision.ring_touches_wire(offset, inner_radius, WirePath.RADIUS):
 		spot.is_touching = true
-		spot.contact = spot.center + spot.axis * signf(offset) * RingController.INNER_RADIUS
+		spot.contact = spot.center + spot.axis * signf(offset) * inner_radius
 		return
 	var ring_ends := WireCollision.ring_ends(
-		spot.center, spot.axis, RingController.INNER_RADIUS, RingController.THICKNESS
+		spot.center, spot.axis, inner_radius, RingController.THICKNESS
 	)
 	for ring_end: Vector3 in ring_ends:
 		if WireCollision.ring_end_touches_wire(

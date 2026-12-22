@@ -1,6 +1,6 @@
 class_name WireBrackets
 extends RefCounted
-## 把鐵絲撐在機台上的紅色支架：找出鐵絲最低的幾個谷底，各立一根。
+## 把鐵絲撐在機台上的紅色支架：找出這一塊鐵絲最低的幾個谷底，各立一根。
 ##
 ## 純裝飾，不參與判定。支架放在鐵絲後面、不反光、比鐵絲暗又細，環會從它前面滑過去。
 
@@ -14,7 +14,8 @@ const TALLEST := 1.5
 ## 支架正下方這麼寬的範圍內不能有別段鐵絲，不然支架會從那段鐵絲後面穿過去
 const CLEAR_HALF_WIDTH := 0.22
 const CLEAR_BELOW := 0.1
-## 離起點、終點、上一根支架這麼近就不立
+## 離這一塊的頭尾、上一根支架這麼近就不立。每一塊只待在自己那段寬度裡，
+## 頭尾都空這麼遠，就不會跟隔壁塊的支架擠在一起，也不會插到隔壁塊的鐵絲。
 const KEEP_APART := 0.7
 ## 支架的腳踩在機台頂面
 const FOOT_Y := -0.28
@@ -29,9 +30,13 @@ const PAINT_COLOR := Color(0.42, 0.07, 0.06)
 const PAINT_ROUGHNESS := 0.8
 
 
-static func build(path: WirePath) -> Node3D:
+static func new_paint() -> StandardMaterial3D:
+	return StageLook.matte(PAINT_COLOR, PAINT_ROUGHNESS)
+
+
+## path 只有這一塊鐵絲。paint 用 new_paint() 做一份，每一塊共用。
+static func build(path: WirePath, paint: Material) -> Node3D:
 	var holder := Node3D.new()
-	var paint := StageLook.matte(PAINT_COLOR, PAINT_ROUGHNESS)
 	for valley: Vector3 in find_valleys(path):
 		var stem_height := valley.y - FOOT_Y
 		var stem_size := Vector3(STEM_WIDTH, stem_height, STEM_THICKNESS)
@@ -53,7 +58,7 @@ static func find_valleys(path: WirePath) -> PackedVector3Array:
 		if is_low and run_start < 0:
 			run_start = index
 		elif not is_low and run_start >= 0:
-			# 一整段平的谷底只在正中間立一根；碰到鐵絲頭尾的不算，那裡有柱子
+			# 一整段平的谷底只在正中間立一根；連著這一塊頭尾的不算，隔壁塊可能還往下
 			if run_start > 0:
 				_consider(valleys, samples, samples[(run_start + index - 1) / 2])
 			run_start = -1

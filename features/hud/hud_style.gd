@@ -11,7 +11,23 @@ const DIM_COLOR := Color(0.7, 0.74, 0.86)
 const PANEL_COLOR := Color(0.045, 0.05, 0.1, 0.86)
 const BORDER_COLOR := Color(0.72, 0.78, 0.95, 0.75)
 const FAILED_COLOR := Color(1.0, 0.36, 0.38)
-const CLEARED_COLOR := Color(1.0, 0.8, 0.3)
+## 沒電結束的主色。冷色，和碰到鐵絲的紅色一眼分得開。
+const EMPTY_COLOR := Color(0.55, 0.72, 1.0)
+const RECORD_COLOR := Color(1.0, 0.8, 0.3)
+## 每一級倍數一個顏色，第一格是 1 倍。越後面越燙，不用電量警告的紅色。
+const MULTIPLIER_COLORS: Array[Color] = [
+	Color(0.96, 0.97, 1.0),
+	Color(0.5, 0.92, 1.0),
+	Color(0.45, 1.0, 0.68),
+	Color(0.8, 1.0, 0.38),
+	Color(1.0, 0.86, 0.3),
+	Color(1.0, 0.68, 0.26),
+	Color(1.0, 0.56, 0.42),
+	Color(1.0, 0.52, 0.72),
+	Color(0.94, 0.56, 1.0),
+	Color(0.76, 0.66, 1.0),
+]
+const NO_RECORD_TEXT := "--"
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 const CORNER_RADIUS := 14
 const BORDER_WIDTH := 2
@@ -28,6 +44,15 @@ const OUTLINE_COLOR := Color(0.02, 0.02, 0.05, 0.9)
 
 static func bold_font() -> Font:
 	return BOLD_FONT
+
+
+static func multiplier_color(multiplier: int) -> Color:
+	return MULTIPLIER_COLORS[clampi(multiplier, 1, MULTIPLIER_COLORS.size()) - 1]
+
+
+## 最佳分數的寫法。還沒有紀錄（0 或更小）寫成 --。
+static func best_text(best: int) -> String:
+	return str(best) if best > 0 else NO_RECORD_TEXT
 
 
 static func new_label(font: Font, size: int, color: Color) -> Label:
@@ -51,7 +76,7 @@ static func panel_box(border: Color) -> StyleBoxFlat:
 	return box
 
 
-## 失敗和過關畫面中間那張大卡片，邊框用當下的主色。
+## 結束畫面中間那張大卡片，邊框用當下的主色。
 static func card_box(border: Color) -> StyleBoxFlat:
 	var box := _box(border, CARD_CORNER_RADIUS, CARD_BORDER_WIDTH)
 	box.content_margin_left = CARD_PADDING.x

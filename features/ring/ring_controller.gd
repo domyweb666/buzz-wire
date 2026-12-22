@@ -7,11 +7,12 @@ extends Node3D
 
 signal pressed
 
-## 洞的半徑。鐵絲要待在洞裡：鐵絲在正中間時，離上下內緣各 0.195 公尺（畫面上 19.5 像素）。
+## 開局時洞的半徑，之後越走越小，見 DifficultyCurve。
+## 鐵絲在正中間時，離上下內緣各 0.195 公尺（畫面上 19.5 像素）。
 const INNER_RADIUS := 0.26
 ## 環那一圈本身多粗（半徑）
 const THICKNESS := 0.025
-## 環的兩端最外緣離環心多遠。全長 0.62 公尺，大約是畫面高度的 9%。
+## 開局時環的兩端最外緣離環心多遠。全長 0.62 公尺，大約是畫面高度的 9%。
 const OUTER_RADIUS := INNER_RADIUS + THICKNESS * 2.0
 
 var _is_held := false
@@ -67,13 +68,22 @@ func place(new_center: Vector3, axis: Vector3) -> void:
 	_look.aim(axis)
 
 
+func is_held() -> bool:
+	return _is_held
+
+
+## 洞的半徑要給判定用的那一個。
+func resize(inner_radius: float) -> void:
+	_look.resize(inner_radius)
+
+
 func show_hurt(is_hurt: bool) -> void:
 	_is_hurt = is_hurt
 	_look.show_state(_is_held, _is_hurt)
 
 
-func _set_held(is_held: bool) -> void:
-	_is_held = is_held
+func _set_held(is_now_held: bool) -> void:
+	_is_held = is_now_held
 	_look.show_state(_is_held, _is_hurt)
 
 

@@ -1,12 +1,20 @@
 shader_type spatial;
 // 畫面下方的金屬機台，整座畫在一片板子上：桌面、長條機身、警示斜條紋、中間的控制台、
 // 發紅光的閃電面板、兩條紅燈、螺絲。鏡頭是正面平視，所以立體感靠明暗畫出來：
+// 機台一路往右延伸，每隔一段重複一座控制台，兩座中間的接板縫就是重複的接縫。
 // 頂面亮、正面由上往下變暗、斜邊一邊亮一邊暗。機台輪廓以外的地方不畫，露出後面的背景。
 render_mode unshaded, shadows_disabled;
 
-// 這片板子左下角在世界的哪裡、多寬多高（公尺）
-uniform vec2 strip_origin;
+// 這片板子的下緣在世界的哪個高度、多寬多高（公尺）
+uniform float strip_bottom;
 uniform vec2 strip_size;
+// 畫面正中間離控制台的正中間多遠。板子跟著鏡頭走，捲動的是畫的內容。
+uniform float scroll;
+// 每隔這麼寬重複一次
+uniform float period = 14.4;
+// 背景的吊燈離畫面正中間多遠、每隔多遠一盞
+uniform float lamp_offset = 0.0;
+uniform float lamp_period = 17.3;
 // 閃電面板和紅燈有多亮，1 是平常；碰到的時候由程式調高調低做出閃爍
 uniform float panel_power = 1.0;
 // 碰到的時候整座機台泛紅的程度，0 到 1
@@ -15,17 +23,21 @@ uniform float alarm = 0.0;
 const float TABLE_TOP = -1.08;
 const float SLAB_TOP = -0.22;
 const float SLAB_LIP = -0.34;
-const vec2 SLAB_ENDS = vec2(-0.16, 11.96);
 const float STRIPE_LOW = -1.02;
 const float STRIPE_HIGH = -0.82;
-const float CONSOLE_CENTER = 5.9;
+// 斜條紋和髮絲紋在一個重複裡各有幾格，要是整數，接縫兩邊才對得起來
+const float STRIPES_PER_PERIOD = 33.0;
+const float BRUSH_CELLS = 24.0;
+const float WEAR_CELLS = 130.0;
+// 接板縫的一半寬、縫兩旁的螺絲離縫多遠
+const float JOINT_HALF = 0.014;
+const float JOINT_SCREW = 0.30;
 const float CONSOLE_TOP = -0.20;
 const float CONSOLE_LIP = -0.32;
 const float CONSOLE_BOTTOM = -1.20;
 const float CONSOLE_HALF_TOP = 1.92;
 const float CONSOLE_HALF_BOTTOM = 2.26;
-const vec2 PANEL_AT = vec2(5.9, -0.76);
-const float LAMP_X = 6.2;
+const vec2 PANEL_AT = vec2(0.0, -0.76);
 const vec3 STEEL_DARK = vec3(0.105, 0.110, 0.155);
 const vec3 STEEL_FACE = vec3(0.160, 0.168, 0.225);
 const vec3 STEEL_TOP = vec3(0.330, 0.340, 0.430);
@@ -40,6 +52,13 @@ const vec2 BOLT[7] = {
 	vec2(-0.05, 1.0), vec2(-0.52, -0.10), vec2(-0.04, -0.10), vec2(-0.24, -1.0),
 	vec2(0.52, 0.20), vec2(0.04, 0.20), vec2(0.44, 1.0)
 };
+
+// 這一點離背景的吊燈多遠
+varying float from_lamp;
+
+float wrapped(float across, float span) {
+	return across - span * floor(across / span + 0.5);
+}
 
 float inside(float distance_out) {
 	return 1.0 - smoothstep(-PIXEL * 0.5, PIXEL * 0.5, distance_out);
@@ -75,25 +94,28 @@ float bolt_distance(vec2 point) {
 	return side * sqrt(nearest);
 }
 
-float value_noise(vec2 point) {
+float cell_shade(vec2 cell, float cells_across) {
+	return fract(sin(dot(vec2(mod(cell.x, cells_across), cell.y), vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+// 橫向每 cells_across 格就重複的雜訊
+float value_noise(vec2 point, float cells_across) {
 	vec2 cell = floor(point);
 	vec2 blend = fract(point);
 	blend = blend * blend * (3.0 - 2.0 * blend);
-	float low_left = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-	float low_right = fract(sin(dot(cell + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
-	float high_left = fract(sin(dot(cell + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-	float high_right = fract(sin(dot(cell + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-	return mix(mix(low_left, low_right, blend.x), mix(high_left, high_right, blend.x), blend.y);
+	float low = mix(cell_shade(cell, cells_across), cell_shade(cell + vec2(1.0, 0.0), cells_across), blend.x);
+	float high = mix(cell_shade(cell + vec2(0.0, 1.0), cells_across), cell_shade(cell + vec2(1.0, 1.0), cells_across), blend.x);
+	return mix(low, high, blend.y);
 }
 
 // 金屬表面橫向的髮絲紋，讓大片的平面不會像塑膠
 float brushed(vec2 point) {
-	return 0.93 + 0.14 * value_noise(vec2(point.x * 1.7, point.y * 95.0));
+	return 0.93 + 0.14 * value_noise(vec2(point.x * BRUSH_CELLS / period, point.y * 95.0), BRUSH_CELLS);
 }
 
 // 吊燈照下來，離燈越近越亮
-float lamp_reach(float across) {
-	float away = (across - LAMP_X) / 3.6;
+float lamp_reach() {
+	float away = wrapped(from_lamp, lamp_period) / 3.6;
 	return exp(-away * away);
 }
 
@@ -111,16 +133,16 @@ vec3 screw(vec3 under, vec2 point, vec2 center) {
 vec3 table(vec2 point) {
 	vec3 shade = vec3(0.026, 0.024, 0.042);
 	float near_machine = smoothstep(-1.32, TABLE_TOP, point.y);
-	float under_console = exp(-pow((point.x - CONSOLE_CENTER) / 1.5, 2.0));
+	float under_console = exp(-pow(point.x / 1.5, 2.0));
 	// 桌面是亮面的，映出面板的紅光和吊燈的暖光
 	shade += RED * 0.20 * panel_power * under_console * near_machine;
-	shade += WARM * 0.035 * lamp_reach(point.x) * near_machine;
+	shade += WARM * 0.035 * lamp_reach() * near_machine;
 	return shade;
 }
 
 vec3 slab(vec2 point) {
 	if (point.y > SLAB_LIP) {
-		vec3 top = STEEL_TOP * (0.62 + 0.55 * lamp_reach(point.x)) + WARM * 0.10 * lamp_reach(point.x);
+		vec3 top = STEEL_TOP * (0.62 + 0.55 * lamp_reach()) + WARM * 0.10 * lamp_reach();
 		// 頂面靠前緣那一線最亮，是倒角在反光
 		top += vec3(0.22) * smoothstep(SLAB_LIP + 0.030, SLAB_LIP, point.y);
 		return top * brushed(point);
@@ -133,17 +155,18 @@ vec3 slab(vec2 point) {
 	face *= 1.0 - 0.55 * inside(abs(point.y + 0.60) - 0.012);
 	face += vec3(0.07) * inside(abs(point.y + 0.625) - 0.006);
 	if (point.y > STRIPE_LOW && point.y < STRIPE_HIGH) {
-		float band = fract((point.x + point.y) * 2.3);
+		float band = fract((point.x + point.y) * STRIPES_PER_PERIOD / period);
 		float is_yellow = smoothstep(0.0, 0.04, band) - smoothstep(0.5, 0.54, band);
 		float rise = (point.y - STRIPE_LOW) / (STRIPE_HIGH - STRIPE_LOW);
 		vec3 stripes = mix(vec3(0.035, 0.035, 0.045), YELLOW, is_yellow);
-		face = stripes * mix(0.70, 1.05, rise) * (0.80 + 0.20 * value_noise(point * 9.0));
+		face = stripes * mix(0.70, 1.05, rise) * (0.80 + 0.20 * value_noise(point * WEAR_CELLS / period, WEAR_CELLS));
 	}
-	// 機身兩頭的倒角：左頭受光、右頭背光
-	face += vec3(0.10) * inside(point.x - SLAB_ENDS.x - 0.06);
-	face *= 1.0 - 0.45 * inside(SLAB_ENDS.y - 0.06 - point.x);
-	face = screw(face, point, vec2(SLAB_ENDS.x + 0.30, -0.47));
-	face = screw(face, point, vec2(SLAB_ENDS.y - 0.30, -0.47));
+	// 兩塊鋼板接在一起的縫：縫是黑的，右邊那塊的邊受光
+	float to_joint = period * 0.5 - abs(point.x);
+	face *= 1.0 - 0.75 * inside(to_joint - JOINT_HALF);
+	face += vec3(0.08) * inside(abs(to_joint - JOINT_HALF - 0.012) - 0.008) * step(point.x, 0.0);
+	face = screw(face, point, vec2(period * 0.5 - JOINT_SCREW, -0.47));
+	face = screw(face, point, vec2(JOINT_SCREW - period * 0.5, -0.47));
 	return face;
 }
 
@@ -169,9 +192,9 @@ vec3 light_bar(vec3 under, vec2 point, float center_x) {
 }
 
 vec3 console(vec2 point, float half_width) {
-	float across = point.x - CONSOLE_CENTER;
+	float across = point.x;
 	if (point.y > CONSOLE_LIP) {
-		vec3 top = STEEL_TOP * (0.70 + 0.60 * lamp_reach(point.x)) + WARM * 0.12 * lamp_reach(point.x);
+		vec3 top = STEEL_TOP * (0.70 + 0.60 * lamp_reach()) + WARM * 0.12 * lamp_reach();
 		top += vec3(0.25) * smoothstep(CONSOLE_LIP + 0.030, CONSOLE_LIP, point.y);
 		return top * brushed(point);
 	}
@@ -183,43 +206,46 @@ vec3 console(vec2 point, float half_width) {
 	float bevel = 1.0 - smoothstep(0.075, 0.085, to_side);
 	face = mix(face, face * (across < 0.0 ? 1.75 : 0.55), bevel);
 	// 中間凹下去的一塊深色面板，上緣有陰影、下緣有一線反光
-	vec2 from_plate = point - vec2(CONSOLE_CENTER, PANEL_AT.y);
+	vec2 from_plate = point - PANEL_AT;
 	float plate = round_box(from_plate, vec2(1.52, 0.36), 0.07);
 	vec3 sunk = STEEL_DARK * (0.62 + 0.30 * height) * brushed(point);
 	sunk *= 1.0 - 0.5 * smoothstep(0.30, 0.36, from_plate.y);
 	face = mix(face, sunk, inside(plate));
 	face += vec3(0.10) * inside(abs(plate) - 0.007) * smoothstep(0.0, -0.3, from_plate.y);
-	face = light_bar(face, point, CONSOLE_CENTER - 1.06);
-	face = light_bar(face, point, CONSOLE_CENTER + 1.06);
+	face = light_bar(face, point, -1.06);
+	face = light_bar(face, point, 1.06);
 	face = light_panel(face, point);
-	face = screw(face, point, vec2(CONSOLE_CENTER - 1.74, -0.47));
-	face = screw(face, point, vec2(CONSOLE_CENTER + 1.74, -0.47));
-	face = screw(face, point, vec2(CONSOLE_CENTER - 1.92, -1.05));
-	face = screw(face, point, vec2(CONSOLE_CENTER + 1.92, -1.05));
+	face = screw(face, point, vec2(-1.74, -0.47));
+	face = screw(face, point, vec2(1.74, -0.47));
+	face = screw(face, point, vec2(-1.92, -1.05));
+	face = screw(face, point, vec2(1.92, -1.05));
 	return face;
 }
 
+void vertex() {
+	from_lamp = (UV.x - 0.5) * strip_size.x - lamp_offset;
+}
+
 void fragment() {
-	vec2 point = strip_origin + vec2(UV.x, 1.0 - UV.y) * strip_size;
+	float across = scroll + (UV.x - 0.5) * strip_size.x;
+	vec2 point = vec2(wrapped(across, period), strip_bottom + (1.0 - UV.y) * strip_size.y);
 	float console_rise = clamp((point.y - CONSOLE_BOTTOM) / (CONSOLE_TOP - CONSOLE_BOTTOM), 0.0, 1.0);
 	float half_width = mix(CONSOLE_HALF_BOTTOM, CONSOLE_HALF_TOP, console_rise);
-	bool in_console = abs(point.x - CONSOLE_CENTER) < half_width
+	bool in_console = abs(point.x) < half_width
 		&& point.y > CONSOLE_BOTTOM && point.y < CONSOLE_TOP;
-	bool in_slab = point.x > SLAB_ENDS.x && point.x < SLAB_ENDS.y
-		&& point.y > TABLE_TOP && point.y < SLAB_TOP;
+	bool in_slab = point.y > TABLE_TOP && point.y < SLAB_TOP;
 	vec3 shade;
 	if (in_console) {
 		shade = console(point, half_width);
 	} else if (in_slab) {
 		shade = slab(point);
 		// 控制台凸出來，在兩旁的機身上留一點影子
-		float beside = abs(point.x - CONSOLE_CENTER) - half_width;
+		float beside = abs(point.x) - half_width;
 		shade *= 1.0 - 0.45 * smoothstep(0.22, 0.0, beside);
 	} else if (point.y <= TABLE_TOP) {
 		shade = table(point);
 		// 機台壓在桌面上的影子
-		float under_slab = step(SLAB_ENDS.x, point.x) * step(point.x, SLAB_ENDS.y);
-		shade *= 1.0 - 0.6 * under_slab * smoothstep(0.10, 0.0, TABLE_TOP - point.y);
+		shade *= 1.0 - 0.6 * smoothstep(0.10, 0.0, TABLE_TOP - point.y);
 	} else {
 		discard;
 	}

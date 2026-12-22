@@ -35,6 +35,15 @@ func append_points(new_points: PackedVector3Array) -> void:
 		_points.append(new_point)
 
 
+## 把第 meters 公尺以前的點收掉。剩下的點公尺數不變。
+func drop_before(meters: float) -> void:
+	if not is_usable():
+		return
+	var first_index := _segment_index_at(meters)
+	_points = _points.slice(first_index)
+	_meters = _meters.slice(first_index)
+
+
 func is_usable() -> bool:
 	return _points.size() >= 2
 
