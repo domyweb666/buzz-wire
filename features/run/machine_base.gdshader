@@ -1,20 +1,11 @@
 shader_type spatial;
-// 畫面下方的金屬機台，整座畫在一片板子上：桌面、長條機身、警示斜條紋、中間的控制台、
+// 起點下方的金屬機台，整座畫在一片板子上：桌面、長條機身、警示斜條紋、中間的控制台、
 // 發紅光的閃電面板、兩條紅燈、螺絲。鏡頭是正面平視，所以立體感靠明暗畫出來：
-// 機台一路往右延伸，每隔一段重複一座控制台，兩座中間的接板縫就是重複的接縫。
 // 頂面亮、正面由上往下變暗、斜邊一邊亮一邊暗。機台輪廓以外的地方不畫，露出後面的背景。
 render_mode unshaded, shadows_disabled;
 
-// 這片板子的下緣在世界的哪個高度、多寬多高（公尺）
-uniform float strip_bottom;
-uniform vec2 strip_size;
-// 畫面正中間離控制台的正中間多遠。板子跟著鏡頭走，捲動的是畫的內容。
-uniform float scroll;
-// 每隔這麼寬重複一次
-uniform float period = 14.4;
-// 背景的吊燈離畫面正中間多遠、每隔多遠一盞
-uniform float lamp_offset = 0.0;
-uniform float lamp_period = 17.3;
+// 背景的壁燈在左右的哪裡（公尺），機台頂面靠近它的那邊比較亮
+uniform float lamp_x = 0.0;
 // 閃電面板和紅燈有多亮，1 是平常；碰到的時候由程式調高調低做出閃爍
 uniform float panel_power = 1.0;
 // 碰到的時候整座機台泛紅的程度，0 到 1
@@ -25,13 +16,12 @@ const float SLAB_TOP = -0.22;
 const float SLAB_LIP = -0.34;
 const float STRIPE_LOW = -1.02;
 const float STRIPE_HIGH = -0.82;
-// 斜條紋和髮絲紋在一個重複裡各有幾格，要是整數，接縫兩邊才對得起來
-const float STRIPES_PER_PERIOD = 33.0;
-const float BRUSH_CELLS = 24.0;
-const float WEAR_CELLS = 130.0;
-// 接板縫的一半寬、縫兩旁的螺絲離縫多遠
-const float JOINT_HALF = 0.014;
-const float JOINT_SCREW = 0.30;
+// 斜條紋、髮絲紋、條紋上的磨損，每公尺各有幾格
+const float STRIPES_PER_METER = 2.3;
+const float BRUSH_PER_METER = 1.7;
+const float WEAR_PER_METER = 9.0;
+// 機身兩旁的螺絲離正中間多遠
+const float SLAB_SCREW = 2.75;
 const float CONSOLE_TOP = -0.20;
 const float CONSOLE_LIP = -0.32;
 const float CONSOLE_BOTTOM = -1.20;
@@ -53,12 +43,8 @@ const vec2 BOLT[7] = {
 	vec2(0.52, 0.20), vec2(0.04, 0.20), vec2(0.44, 1.0)
 };
 
-// 這一點離背景的吊燈多遠
-varying float from_lamp;
-
-float wrapped(float across, float span) {
-	return across - span * floor(across / span + 0.5);
-}
+// 這一點在世界的哪裡（公尺），x = 0 是控制台的正中間
+varying vec2 spot;
 
 float inside(float distance_out) {
 	return 1.0 - smoothstep(-PIXEL * 0.5, PIXEL * 0.5, distance_out);
@@ -94,28 +80,27 @@ float bolt_distance(vec2 point) {
 	return side * sqrt(nearest);
 }
 
-float cell_shade(vec2 cell, float cells_across) {
-	return fract(sin(dot(vec2(mod(cell.x, cells_across), cell.y), vec2(12.9898, 78.233))) * 43758.5453);
+float cell_shade(vec2 cell) {
+	return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
-// 橫向每 cells_across 格就重複的雜訊
-float value_noise(vec2 point, float cells_across) {
+float value_noise(vec2 point) {
 	vec2 cell = floor(point);
 	vec2 blend = fract(point);
 	blend = blend * blend * (3.0 - 2.0 * blend);
-	float low = mix(cell_shade(cell, cells_across), cell_shade(cell + vec2(1.0, 0.0), cells_across), blend.x);
-	float high = mix(cell_shade(cell + vec2(0.0, 1.0), cells_across), cell_shade(cell + vec2(1.0, 1.0), cells_across), blend.x);
+	float low = mix(cell_shade(cell), cell_shade(cell + vec2(1.0, 0.0)), blend.x);
+	float high = mix(cell_shade(cell + vec2(0.0, 1.0)), cell_shade(cell + vec2(1.0, 1.0)), blend.x);
 	return mix(low, high, blend.y);
 }
 
 // 金屬表面橫向的髮絲紋，讓大片的平面不會像塑膠
 float brushed(vec2 point) {
-	return 0.93 + 0.14 * value_noise(vec2(point.x * BRUSH_CELLS / period, point.y * 95.0), BRUSH_CELLS);
+	return 0.93 + 0.14 * value_noise(vec2(point.x * BRUSH_PER_METER, point.y * 95.0));
 }
 
-// 吊燈照下來，離燈越近越亮
+// 壁燈照下來，離燈越近越亮
 float lamp_reach() {
-	float away = wrapped(from_lamp, lamp_period) / 3.6;
+	float away = (spot.x - lamp_x) / 3.6;
 	return exp(-away * away);
 }
 
@@ -132,9 +117,9 @@ vec3 screw(vec3 under, vec2 point, vec2 center) {
 
 vec3 table(vec2 point) {
 	vec3 shade = vec3(0.026, 0.024, 0.042);
-	float near_machine = smoothstep(-1.32, TABLE_TOP, point.y);
+	float near_machine = smoothstep(-2.1, TABLE_TOP, point.y);
 	float under_console = exp(-pow(point.x / 1.5, 2.0));
-	// 桌面是亮面的，映出面板的紅光和吊燈的暖光
+	// 桌面是亮面的，映出面板的紅光和壁燈的暖光
 	shade += RED * 0.20 * panel_power * under_console * near_machine;
 	shade += WARM * 0.035 * lamp_reach() * near_machine;
 	return shade;
@@ -155,18 +140,14 @@ vec3 slab(vec2 point) {
 	face *= 1.0 - 0.55 * inside(abs(point.y + 0.60) - 0.012);
 	face += vec3(0.07) * inside(abs(point.y + 0.625) - 0.006);
 	if (point.y > STRIPE_LOW && point.y < STRIPE_HIGH) {
-		float band = fract((point.x + point.y) * STRIPES_PER_PERIOD / period);
+		float band = fract((point.x + point.y) * STRIPES_PER_METER);
 		float is_yellow = smoothstep(0.0, 0.04, band) - smoothstep(0.5, 0.54, band);
 		float rise = (point.y - STRIPE_LOW) / (STRIPE_HIGH - STRIPE_LOW);
 		vec3 stripes = mix(vec3(0.035, 0.035, 0.045), YELLOW, is_yellow);
-		face = stripes * mix(0.70, 1.05, rise) * (0.80 + 0.20 * value_noise(point * WEAR_CELLS / period, WEAR_CELLS));
+		face = stripes * mix(0.70, 1.05, rise) * (0.80 + 0.20 * value_noise(point * WEAR_PER_METER));
 	}
-	// 兩塊鋼板接在一起的縫：縫是黑的，右邊那塊的邊受光
-	float to_joint = period * 0.5 - abs(point.x);
-	face *= 1.0 - 0.75 * inside(to_joint - JOINT_HALF);
-	face += vec3(0.08) * inside(abs(to_joint - JOINT_HALF - 0.012) - 0.008) * step(point.x, 0.0);
-	face = screw(face, point, vec2(period * 0.5 - JOINT_SCREW, -0.47));
-	face = screw(face, point, vec2(JOINT_SCREW - period * 0.5, -0.47));
+	face = screw(face, point, vec2(-SLAB_SCREW, -0.47));
+	face = screw(face, point, vec2(SLAB_SCREW, -0.47));
 	return face;
 }
 
@@ -223,12 +204,11 @@ vec3 console(vec2 point, float half_width) {
 }
 
 void vertex() {
-	from_lamp = (UV.x - 0.5) * strip_size.x - lamp_offset;
+	spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xy;
 }
 
 void fragment() {
-	float across = scroll + (UV.x - 0.5) * strip_size.x;
-	vec2 point = vec2(wrapped(across, period), strip_bottom + (1.0 - UV.y) * strip_size.y);
+	vec2 point = spot;
 	float console_rise = clamp((point.y - CONSOLE_BOTTOM) / (CONSOLE_TOP - CONSOLE_BOTTOM), 0.0, 1.0);
 	float half_width = mix(CONSOLE_HALF_BOTTOM, CONSOLE_HALF_TOP, console_rise);
 	bool in_console = abs(point.x) < half_width

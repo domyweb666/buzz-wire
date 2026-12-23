@@ -1,5 +1,5 @@
 extends SceneTree
-## 一局規則的自動測試：撿、漏、連段、倍數、充電、沒電、碰到、放手的寬限。
+## 一局規則的自動測試：走得過去、碰到就結束、往回走不扣、秒數和比紀錄、環越來越小、滋滋聲的遠近。
 ## 跑法：godot --headless --path . --script res://features/run/run_rules_test.gd
 
 const RUN_SEED := 3
@@ -9,13 +9,13 @@ var _failures := 0
 
 
 func _init() -> void:
-	_test_picking_builds_chain()
-	_test_missing_breaks_chain()
+	_test_walking_counts_meters()
 	_test_touching_ends()
-	_test_running_out_ends()
-	_test_lifting_does_not_stop_the_clock_forever()
-	_test_fling_same_as_slow()
-	_test_miss_then_pick_in_one_drag()
+	_test_going_back_keeps_meters()
+	_test_seconds()
+	_test_beats()
+	_test_ring_shrinks()
+	_test_closeness()
 	print("run_rules_test：%s" % ("全部通過" if _failures == 0 else "%d 項失敗" % _failures))
 	quit(1 if _failures > 0 else 0)
 
@@ -27,101 +27,96 @@ func _check(is_true: bool, what: String) -> void:
 	printerr("失敗：%s" % what)
 
 
-## 往前走到第 until 公尺。wants_sparks 是 true 就往下一顆光點偏，不然走正中間。
-func _walk(rules: RunRules, until: float, wants_sparks: bool, stride: float = STEP_METERS) -> int:
-	var broken := 0
-	while rules.ring.meters < until and rules.ending == RunRules.Ending.NONE:
-		var meters := rules.ring.meters + stride
-		var shift := 0.0
-		if wants_sparks and not rules.sparks.is_empty():
-			var spark := rules.sparks[0]
-			if absf(spark.meters - meters) < 0.35:
-				var slack := rules.inner_radius() - WirePath.RADIUS
-				shift = spark.side * (SparkField.needed_shift(spark.meters) + slack) * 0.5
-		var axis := RingWalk.axis_at(rules.track.path, meters)
+## 沿著鐵絲正中間走到第 until 公尺。
+func _walk(rules: RunRules, until: float) -> void:
+	while rules.ring.meters < until and not rules.is_over:
 		var before := rules.ring.meters
-		broken += rules.drag_to(rules.track.path.point_at(meters) + axis * shift).broken_chain
+		rules.drag_to(rules.track.path.point_at(before + STEP_METERS))
 		if rules.ring.meters <= before:
 			_check(false, "走到第 %.2f 公尺卡住了" % before)
-			break
-	return broken
+			return
 
 
-func _test_picking_builds_chain() -> void:
+func _test_walking_counts_meters() -> void:
 	var rules := RunRules.new(RUN_SEED)
-	rules.power = 0.2
-	_walk(rules, 30.0, true)
-	_check(rules.ending == RunRules.Ending.NONE, "照著光點走不應該碰到")
-	_check(rules.chain >= 12, "一路撿，連段要一直往上，現在 %d" % rules.chain)
-	_check(rules.multiplier() == mini(1 + rules.chain / 4, 10), "每 4 顆倍數加 1")
-	_check(rules.power > 0.2, "撿光點要補電")
-	_check(rules.score() > floori(rules.furthest_meters) + rules.picked_count, "倍數要讓分數變多")
-
-
-func _test_missing_breaks_chain() -> void:
-	var rules := RunRules.new(RUN_SEED)
-	_walk(rules, 15.0, true)
-	var chain := rules.chain
-	_check(chain > 0, "先撿到幾顆")
-	var broken := _walk(rules, 22.0, false)
-	_check(broken >= chain, "漏掉要回報斷掉之前連了幾顆")
-	_check(rules.longest_chain >= chain, "最長連段要留著")
+	_check(rules.whole_meters() == 0, "一開始是 0 公尺")
+	_walk(rules, 60.0)
+	_check(not rules.is_over, "沿著正中間走不應該碰到")
+	_check(rules.whole_meters() == 60, "走到第 60 公尺成績就是 60，現在 %d" % rules.whole_meters())
 
 
 func _test_touching_ends() -> void:
 	var rules := RunRules.new(RUN_SEED)
-	_walk(rules, 1.0, false)
+	_walk(rules, 1.0)
 	rules.drag_to(rules.ring.center + rules.ring.axis * 0.4)
-	_check(rules.ending == RunRules.Ending.TOUCHED, "拉離鐵絲就結束")
-	var score := rules.score()
-	rules.drag_to(rules.ring.center + Vector3.RIGHT)
-	_check(rules.score() == score, "結束之後拖不動")
+	_check(rules.is_over, "拉離鐵絲就結束")
+	var stopped_at := rules.ring.center
+	var meters := rules.furthest_meters
+	rules.drag_to(stopped_at + Vector3.RIGHT)
+	_check(rules.ring.center == stopped_at, "結束之後拖不動")
+	_check(rules.furthest_meters == meters, "結束之後公尺數不會變")
 
 
-func _test_running_out_ends() -> void:
+func _test_going_back_keeps_meters() -> void:
 	var rules := RunRules.new(RUN_SEED)
-	rules.tick(100.0, true)
-	_check(rules.ending == RunRules.Ending.NONE, "還沒開始拖不會掉電")
-	_walk(rules, 0.5, false)
-	for count: int in range(1200):
-		rules.tick(1.0 / 60.0, true)
-	_check(rules.ending == RunRules.Ending.EMPTY, "停著不動 20 秒一定沒電")
+	_walk(rules, 10.0)
+	var furthest := rules.furthest_meters
+	while rules.ring.meters > 8.0 and not rules.is_over:
+		rules.drag_to(rules.track.path.point_at(rules.ring.meters - STEP_METERS))
+	_check(not rules.is_over, "沿著鐵絲往回走不算碰到")
+	_check(rules.furthest_meters == furthest, "往回走，成績不會變少")
 
 
-func _test_lifting_does_not_stop_the_clock_forever() -> void:
+func _test_seconds() -> void:
 	var rules := RunRules.new(RUN_SEED)
-	_walk(rules, 0.5, false)
-	rules.tick(0.5, false)
-	_check(rules.power == RunRules.FULL_POWER, "放開半秒內不掉電")
-	for count: int in range(100):
-		rules.tick(0.5, false)
-		rules.tick(0.01, true)
-	_check(rules.ending == RunRules.Ending.EMPTY, "一直放開再按，電還是會掉完")
+	rules.pass_time(5.0)
+	_check(rules.run_seconds == 0.0, "還沒拖之前不算時間")
+	_walk(rules, 1.0)
+	rules.pass_time(100000.0)
+	_check(not rules.is_over, "過再久都不會結束")
+	_check(rules.whole_tenths() == 1000000, "拖了之後開始算時間")
+	rules.drag_to(rules.ring.center + rules.ring.axis * 0.4)
+	rules.pass_time(5.0)
+	_check(rules.whole_tenths() == 1000000, "結束之後時間停住")
 
 
-## 直線上一次拖很遠，跟慢慢拖撿到的要一樣多。
-func _test_fling_same_as_slow() -> void:
-	var slow := RunRules.new(RUN_SEED)
-	_walk(slow, 12.0, true, 0.02)
-	var fast := RunRules.new(RUN_SEED)
-	_walk(fast, 12.0, true, 0.06)
-	_check(absi(slow.picked_count - fast.picked_count) <= 1, "快慢撿到的顆數要差不多")
-
-
-## 一次拖很遠，先漏掉一顆、後面又撿到一顆：連段要從後面那顆重新算起，不能整個歸零。
-func _test_miss_then_pick_in_one_drag() -> void:
+func _test_beats() -> void:
 	var rules := RunRules.new(RUN_SEED)
-	_walk(rules, 1.0, false)
-	var start := rules.ring.center
-	var missed := SparkField.Spark.new()
-	missed.meters = 1.1
-	missed.side = 1.0
-	missed.position = start + Vector3.UP * 2.0
-	var threaded := SparkField.Spark.new()
-	threaded.meters = 1.7
-	threaded.side = 0.0
-	rules.sparks.assign([missed, threaded])
-	rules.chain = 5
-	var step := rules.drag_to(rules.track.path.point_at(1.75))
-	_check(step.broken_chain == 5, "漏掉的那顆要斷掉原本的 5 連")
-	_check(rules.chain == 1, "後面撿到的那顆要算第 1 顆，現在 %d" % rules.chain)
+	rules.furthest_meters = 12.9
+	rules.run_seconds = 20.05
+	_check(rules.beats(11, 10), "比較遠就贏，不管秒數")
+	_check(not rules.beats(13, 900), "比較近就輸，不管秒數")
+	_check(rules.beats(12, 201), "一樣遠，比較快就贏")
+	_check(not rules.beats(12, 200), "寫出來的秒數一樣不算贏")
+	_check(not rules.beats(12, 199), "一樣遠，比較慢就輸")
+	_check(rules.beats(12, 0), "之前沒有記秒數，一樣遠就換成這次的")
+	rules.furthest_meters = RunRules.record_line_meters(12) - 0.01
+	_check(rules.whole_meters() == 12, "還沒到破紀錄線，不算比較遠")
+	rules.furthest_meters = RunRules.record_line_meters(12)
+	_check(rules.whole_meters() == 13, "一到破紀錄線就算比較遠")
+
+
+func _test_ring_shrinks() -> void:
+	_check(
+		is_equal_approx(DifficultyCurve.ring_inner_radius(0.0), RingController.INNER_RADIUS),
+		"開局畫的環跟判定的環要一樣大"
+	)
+	var before := INF
+	for meters: float in DifficultyCurve.POINT_METERS:
+		var inner := DifficultyCurve.ring_inner_radius(meters)
+		_check(inner < before, "第 %.0f 公尺的環要比前面小" % meters)
+		_check(inner > WirePath.RADIUS, "第 %.0f 公尺的環還套得下鐵絲" % meters)
+		before = inner
+
+
+func _test_closeness() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	for meters: float in [0.0, 1000.0]:
+		rules.furthest_meters = meters
+		var slack := rules.inner_radius() - WirePath.RADIUS
+		rules.ring.offset = 0.0
+		_check(rules.closeness() == 0.0, "在正中間沒有滋滋聲")
+		rules.ring.offset = -slack * 0.7
+		_check(rules.closeness() > 0.0 and rules.closeness() < 1.0, "偏過去開始有滋滋聲")
+		rules.ring.offset = slack
+		_check(is_equal_approx(rules.closeness(), 1.0), "快碰到的時候最大聲")

@@ -3,14 +3,16 @@ extends Node
 ## 這個工具不會寫玩家的最佳紀錄。
 ##
 ## 用法：godot --path . res://features/run/smoke.tscn -- <截圖資料夾> <模式> <種子> <走幾秒>
-## 模式 follow：沿鐵絲撿光點走完指定秒數。檢查還活著、有撿到、倍數有上升，量每一格花多久。
+## 模式 follow：沿鐵絲走完指定秒數。檢查還活著、公尺數有增加，量每一格花多久。
 ## 模式 offwire：走完指定秒數後把環拉離鐵絲。檢查立刻結束、太早點沒反應、等夠久點一下重來。
-## 模式 idle：走完指定秒數後按著不動。檢查會沒電結束。
+## 模式 idle：走完指定秒數後按著不動，再放開不動。檢查沒有時間壓力，等多久都不會結束。
 
 const MODES: Array[String] = ["follow", "offwire", "idle"]
 const PULL_PIXELS := Vector2(12.0, -12.0)
-## 走完之後等結束最多等這麼久
-const ENDING_LIMIT_SECONDS := 25.0
+## 拉離鐵絲之後等結束最多等這麼久
+const ENDING_LIMIT_SECONDS := 5.0
+## 按著不動和放開不動各等這麼久。撿光點版停 8 秒就會沒電結束。
+const IDLE_SECONDS := 10.0
 ## 結果畫面出來之後等這麼久再點，要比 Game.NEXT_DELAY_SECONDS 長
 const PATIENT_WAIT_SECONDS := 0.9
 ## 送出觸控事件之後等幾格，讓遊戲收到並處理完
@@ -42,10 +44,11 @@ func _ready() -> void:
 	await _save_shot("start")
 	await _walk()
 	var walked := _game.rules()
-	if _mode == "follow":
-		_expect(not _game.is_over(), "照著光點走應該還活著，結果第 %.1f 公尺結束" % walked.furthest_meters)
-		_expect(walked.picked_count > 0 and walked.multiplier() > 1, "應該撿得到光點、倍數會上升")
-	else:
+	_expect(not _game.is_over(), "沿著鐵絲走應該還活著，結果第 %.1f 公尺結束" % walked.furthest_meters)
+	_expect(walked.whole_meters() > 0, "公尺數應該會增加")
+	if _mode == "idle":
+		await _stay_still()
+	elif _mode == "offwire":
 		await _end_and_restart()
 	_report(walked)
 	get_tree().quit(0 if _problems.is_empty() else 1)
@@ -88,16 +91,25 @@ func _walk() -> void:
 			await _save_shot("play%d" % shots)
 
 
+## 停著不動，不管手有沒有按著，都不能結束。
+func _stay_still() -> void:
+	var meters := _game.rules().furthest_meters
+	await get_tree().create_timer(IDLE_SECONDS).timeout
+	_expect(not _game.is_over(), "按著不動不應該結束")
+	_send_touch(false)
+	await get_tree().create_timer(IDLE_SECONDS).timeout
+	_expect(not _game.is_over(), "放開不動不應該結束")
+	_expect(_game.rules().furthest_meters == meters, "停著不動公尺數不應該變")
+	await _save_shot("still")
+
+
 func _end_and_restart() -> void:
 	var waited := 0.0
 	while not _game.is_over() and waited < ENDING_LIMIT_SECONDS:
 		await get_tree().process_frame
 		waited += get_process_delta_time()
-		if _mode == "offwire":
-			_send_drag(PULL_PIXELS)
-	var wanted := RunRules.Ending.TOUCHED if _mode == "offwire" else RunRules.Ending.EMPTY
-	var ending := _game.rules().ending
-	_expect(ending == wanted, "結束的原因應該是 %d，結果是 %d" % [wanted, ending])
+		_send_drag(PULL_PIXELS)
+	_expect(_game.is_over(), "拉離鐵絲應該結束")
 	_send_touch(false)
 	await _wait_frames(SETTLE_FRAMES)
 	await _save_shot("ending")
@@ -107,8 +119,7 @@ func _end_and_restart() -> void:
 	await _save_shot("card")
 	await _tap()
 	_expect(not _game.is_over(), "等夠久點一下應該重來")
-	_expect(_game.rules().score() == 0, "重來之後分數要從 0 開始")
-	_expect(_game.rules().power == RunRules.FULL_POWER, "重來之後電量要是滿的")
+	_expect(_game.rules().whole_meters() == 0, "重來之後公尺數要從 0 開始")
 	await _save_shot("restarted")
 
 
@@ -119,13 +130,11 @@ func _report(rules: RunRules) -> void:
 	var frames := _frame_seconds.size()
 	print(
 		(
-			"SMOKE %s seed=%d meters=%.1f score=%d chain=%d ms_p50=%.1f p99=%.1f max=%.1f bad=%d"
+			"SMOKE %s seed=%d meters=%.1f ms_p50=%.1f p99=%.1f max=%.1f bad=%d"
 			% [
 				_mode,
 				_run_seed,
 				rules.furthest_meters,
-				rules.score(),
-				rules.longest_chain,
 				_frame_seconds[frames / 2] * 1000.0,
 				_frame_seconds[frames * 99 / 100] * 1000.0,
 				_frame_seconds[frames - 1] * 1000.0,

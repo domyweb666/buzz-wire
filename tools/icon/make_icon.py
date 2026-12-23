@@ -66,8 +66,8 @@ def main() -> None:
 
     rounded = Image.new("L", (SIZE, SIZE), 0)
     ImageDraw.Draw(rounded).rounded_rectangle([0, 0, SIZE - 1, SIZE - 1], 225, fill=255)
-    splash = Image.new("RGB", (1280, 720), BACKGROUND)
-    splash.paste(icon.resize((240, 240), Image.LANCZOS), (520, 240), rounded.resize((240, 240), Image.LANCZOS))
+    splash = Image.new("RGB", (720, 1280), BACKGROUND)
+    splash.paste(icon.resize((240, 240), Image.LANCZOS), (240, 520), rounded.resize((240, 240), Image.LANCZOS))
     splash.save(OUT / "app_splash.png")
 
 

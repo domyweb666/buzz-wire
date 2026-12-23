@@ -21,15 +21,11 @@ const BUZZ_HERTZ := 120.0
 const BUZZ_BLEND_SECONDS := 0.03
 const BUZZ_NOISE := 0.45
 
-const PICK_SECONDS := 0.28
-const PICK_DECAY := 16.0
-const BREAK_SECONDS := 0.2
 const HIT_SECONDS := 0.55
 const HIT_DECAY := 8.0
 const HIT_HERTZ := 70.0
 ## 爆電的劈啪聲一秒跳幾下
 const HIT_CRACKLES := 38.0
-const RUN_OUT_SECONDS := 0.9
 const RECORD_NOTE_SECONDS := 0.11
 const RECORD_LAST_SECONDS := 0.5
 ## 破紀錄的旋律：C5 E5 G5 C6
@@ -61,16 +57,6 @@ static func buzz() -> AudioStreamWAV:
 	return stream
 
 
-## 撿到光點的清脆短音，hertz 是音高。
-static func pick(hertz: float) -> AudioStreamWAV:
-	return _finish(_bell(hertz, PICK_SECONDS, PICK_DECAY))
-
-
-## 連段斷掉的短短低落音。
-static func break_chain() -> AudioStreamWAV:
-	return _finish(_falling_tone(BREAK_SECONDS, 300.0, 130.0, 0.15))
-
-
 ## 碰到鐵絲的爆電聲：一大團雜訊加低頻，後面拖著劈啪。
 static func hit() -> AudioStreamWAV:
 	var samples := PackedFloat32Array()
@@ -86,11 +72,6 @@ static func hit() -> AudioStreamWAV:
 		var noise := random.randf_range(-1.0, 1.0)
 		samples[index] = (noise * 0.7 * crackle + saw * 0.5) * exp(-HIT_DECAY * seconds)
 	return _finish(samples)
-
-
-## 沒電：音高和音量一起往下掉。
-static func run_out() -> AudioStreamWAV:
-	return _finish(_falling_tone(RUN_OUT_SECONDS, 420.0, 45.0, 0.5))
 
 
 ## 破紀錄的短旋律。
@@ -114,20 +95,6 @@ static func _bell(hertz: float, seconds: float, decay: float) -> PackedFloat32Ar
 		var fade := exp(-decay * index / MIX_RATE)
 		# 高八度的泛音消失得比較快，敲下去那一瞬間才亮
 		samples[index] = (sin(index * turn) + sin(index * turn * 2.0) * 0.4 * fade) * fade
-	return samples
-
-
-static func _falling_tone(
-	seconds: float, from_hertz: float, to_hertz: float, edge: float
-) -> PackedFloat32Array:
-	var samples := PackedFloat32Array()
-	samples.resize(int(seconds * MIX_RATE))
-	var phase := 0.0
-	for index: int in range(samples.size()):
-		var ratio := float(index) / samples.size()
-		phase += lerpf(from_hertz, to_hertz, sqrt(ratio)) / MIX_RATE
-		var tone := sin(phase * TAU) + sin(phase * TAU * 3.0) * edge
-		samples[index] = tone * (1.0 - ratio)
 	return samples
 
 

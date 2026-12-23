@@ -2,9 +2,11 @@ extends SceneTree
 ## 環沿鐵絲走的自動測試：進度只能沿著鐵絲連續前進，不能跳到旁邊那一段，也不能甩很快穿過去。
 ## 跑法：godot --headless --path . --script res://features/ring/ring_walk_test.gd
 
-## 拿幾條隨機鐵絲來試，每條往右接多遠（公尺）
+## 拿幾條隨機鐵絲來試，每條往上接多高（公尺）
 const TRACK_COUNT := 4
-const TRACK_X := 40.0
+const TRACK_Y := 40.0
+## U 形測試鐵絲的兩臂相距多遠。比最密的造型還密，環的一端會比內緣先碰到旁邊那一臂。
+const ARM_GAP := 0.29
 const REACH := RingController.OUTER_RADIUS + WirePath.RADIUS
 ## 檢查「中間那段鐵絲是不是都在環裡」時，每隔這麼遠看一個點
 const BETWEEN_SAMPLE_METERS := 0.02
@@ -53,14 +55,14 @@ func _sweep(
 	return RingWalk.sweep(path, from_meters, from_center, to_center, RingController.INNER_RADIUS)
 
 
-## 第 number 條隨機鐵絲，接到 TRACK_X 這麼遠。
+## 第 number 條隨機鐵絲，接到 TRACK_Y 這麼高。
 func _track_path(number: int) -> WirePath:
 	var track := Track.new(number)
-	track.extend_to(TRACK_X)
+	track.extend_to(TRACK_Y)
 	return track.path
 
 
-## 一條 U 形鐵絲：往上 4 公尺、往右 0.5 公尺、再往下 4 公尺。兩臂相距 0.5 公尺，比最密的造型還密。
+## 一條 U 形鐵絲：往上 4 公尺、往右 ARM_GAP、再往下 4 公尺。
 func _u_shape() -> WirePath:
 	var path := WirePath.new()
 	path.append_points(
@@ -68,8 +70,8 @@ func _u_shape() -> WirePath:
 			[
 				Vector3(0.0, 0.0, 0.0),
 				Vector3(0.0, 4.0, 0.0),
-				Vector3(0.5, 4.0, 0.0),
-				Vector3(0.5, 0.0, 0.0)
+				Vector3(ARM_GAP, 4.0, 0.0),
+				Vector3(ARM_GAP, 0.0, 0.0)
 			]
 		)
 	)
@@ -78,11 +80,13 @@ func _u_shape() -> WirePath:
 
 func _test_walks_along_and_reaches_end() -> void:
 	var path := _u_shape()
-	var up_the_arm := _sweep(path, 0.0, Vector3.ZERO, Vector3(0.05, 3.0, 0.0))
+	var up_the_arm := _sweep(path, 0.0, Vector3.ZERO, Vector3(0.04, 3.0, 0.0))
 	_check(not up_the_arm.is_touching, "貼著鐵絲往上拖不算碰到")
 	_check(is_equal_approx(up_the_arm.meters, 3.0), "往上拖 3 公尺，進度就是第 3 公尺")
 	_check(not up_the_arm.is_at_end, "還沒到尾端")
-	var to_end := _sweep(path, 8.0, Vector3(0.5, 0.5, 0.0), Vector3(0.5, -0.6, 0.0))
+	var to_end := _sweep(
+		path, 7.5 + ARM_GAP, Vector3(ARM_GAP, 0.5, 0.0), Vector3(ARM_GAP, -0.6, 0.0)
+	)
 	_check(to_end.is_at_end and not to_end.is_touching, "拖過尾端算走到終點，不算碰到")
 	_check(to_end.meters >= path.end_meters() - RingWalk.END_WITHIN_METERS, "進度停在尾端")
 
@@ -101,14 +105,14 @@ func _test_leaving_the_wire_touches() -> void:
 ## 環套在左臂，直接往右臂拖：一定先碰到，進度不會變成右臂的公尺數。
 func _test_cannot_hop_to_the_other_arm() -> void:
 	var path := _u_shape()
-	var hop := _sweep(path, 2.0, Vector3(0.0, 2.0, 0.0), Vector3(0.5, 2.0, 0.0))
+	var hop := _sweep(path, 2.0, Vector3(0.0, 2.0, 0.0), Vector3(ARM_GAP, 2.0, 0.0))
 	_check(hop.is_touching, "拖到旁邊那一段會先碰到")
-	_check(hop.meters < 2.5, "進度留在原本那一段（右臂同高的地方是第 6.5 公尺）")
+	_check(hop.meters < 2.5, "進度留在原本那一段（右臂同高的地方超過第 6 公尺）")
 	# 就算一小步一小步慢慢挪也一樣
 	var spot := RingWalk.Spot.new()
 	spot.meters = 2.0
 	spot.center = Vector3(0.0, 2.0, 0.0)
-	while not spot.is_touching and spot.center.x < 0.5:
+	while not spot.is_touching and spot.center.x < ARM_GAP:
 		spot = _sweep(path, spot.meters, spot.center, spot.center + Vector3(0.01, 0.0, 0.0))
 	_check(spot.is_touching, "慢慢挪過去也會先碰到")
 	_check(spot.meters < 2.5, "慢慢挪，進度也留在原本那一段")
@@ -118,7 +122,7 @@ func _test_fling_does_not_pass_through() -> void:
 	var path := _u_shape()
 	var fling := _sweep(path, 2.0, Vector3(0.0, 2.0, 0.0), Vector3(FLING_METERS, 2.0, 0.0))
 	_check(fling.is_touching, "一格甩過兩段鐵絲會碰到")
-	_check(fling.center.x < 0.5, "環停在碰到的地方，沒有穿過旁邊那一段")
+	_check(fling.center.x < ARM_GAP, "環停在碰到的地方，沒有穿過旁邊那一段")
 	_check(fling.meters < 2.5, "甩過去進度不會跳")
 
 
@@ -157,8 +161,8 @@ func _test_ring_end_hits_the_next_arm() -> void:
 	var path := _u_shape()
 	var on_left := Vector3(0.0, 2.0, 0.0)
 	var slack := RingController.INNER_RADIUS - WirePath.RADIUS
-	# 右臂在 0.5，環的右端最外緣在環心右邊 OUTER_RADIUS，再扣掉鐵絲的一半就是還能靠多近
-	var room := 0.5 - RingController.OUTER_RADIUS - WirePath.RADIUS
+	# 右臂在 ARM_GAP，環的右端最外緣在環心右邊 OUTER_RADIUS，再扣掉鐵絲的一半就是還能靠多近
+	var room := ARM_GAP - RingController.OUTER_RADIUS - WirePath.RADIUS
 	_check(room < slack, "這個測試要的是：環的一端比內緣先碰到")
 	var close := _sweep(path, 2.0, on_left, on_left + Vector3(room - 0.01, 0.0, 0.0))
 	_check(not close.is_touching, "右端差一點還沒掃到右臂")

@@ -2,6 +2,9 @@ class_name PieceCatalog
 extends RefCounted
 ## 十種鐵絲造型。每一塊從左邊橫著進來、往右邊橫著出去，中間怎麼折每次都不一樣。
 ##
+## 這個檔案裡的上下左右是造型自己的座標：x 是往前，y 是高度。
+## Track 接上去的時候才整塊轉 90 度，畫面上的鐵絲是由下往上走的。
+##
 ## 每一塊只待在自己那一段寬度裡，所以任兩塊都能接，不會撞到別塊。
 ## 改完要跑 track_test.gd，它會抽很多塊檢查環過不過得去。
 
@@ -18,9 +21,9 @@ const BIG_SPIRAL := &"big_spiral"
 const KINDS: Array[StringName] = [
 	WAVES, STAIRS, SAW, COMB, CAT, SNAKE, CROWN, HEART, SPIRAL, BIG_SPIRAL
 ]
-## 走到這麼遠才會出現，跟 KINDS 一一對應
-const UNLOCK_METERS: Array[float] = [0.0, 0.0, 0.0, 15.0, 15.0, 40.0, 40.0, 70.0, 70.0, 130.0]
-## 這幾種有圖案，上下翻過來就認不出來了
+## 走到這麼遠才會出現，跟 KINDS 一一對應。環很小，多數人走不遠，太晚出現就看不到。
+const UNLOCK_METERS: Array[float] = [0.0, 0.0, 0.0, 5.0, 5.0, 12.0, 12.0, 22.0, 22.0, 40.0]
+## 這幾種有圖案，在畫面上永遠是正的，只會左右翻
 const UPRIGHT_KINDS: Array[StringName] = [CAT, CROWN, HEART]
 ## 鐵絲最高和最低走到哪裡（公尺）
 const LOW := 0.55
@@ -33,13 +36,24 @@ const LOOSE_RADIUS := 0.45
 const TIGHT_RADIUS := 0.27
 ## 進場的高度跟造型要的差不到這麼多，就照進場的高度畫，不另外折一下
 const SAME_HEIGHT := 0.4
+## 圖案最鬆的時候多寬，最密的時候縮成幾倍
+const PICTURE_WIDTH := 3.6
+const PICTURE_TIGHT_SCALE := 0.8
+## 描完圖案往上走的那條線，離圖案的邊多遠：最鬆和最密
+const LOOSE_LANE := 0.75
+const TIGHT_LANE := 0.6
+## 圖案底下進去和出來的缺口多寬
+const GATE_WIDTH := 0.5
+## 耳朵、尖角這些要尖的地方的圓角。改小要重跑 track_test.gd。
+const TIP_RADIUS := 0.2
 
 
 ## 抽一塊。tightness 是 0 到 1，越大越密。回傳轉折點，第一點在 (0, entry_y)。
 static func build(
 	kind: StringName, rng: RandomNumberGenerator, tightness: float, entry_y: float
 ) -> PackedVector3Array:
-	var is_flipped := not UPRIGHT_KINDS.has(kind) and rng.randf() < 0.5
+	# 有圖案的從靠近的那一側進去，其他的隨便翻
+	var is_flipped := entry_y < MIDDLE if UPRIGHT_KINDS.has(kind) else rng.randf() < 0.5
 	var pen := PiecePen.new(MIDDLE * 2.0 - entry_y if is_flipped else entry_y)
 	if UPRIGHT_KINDS.has(kind):
 		_draw_picture(kind, pen, rng, tightness)
@@ -97,11 +111,6 @@ static func _approach(pen: PiecePen, height: float, pitch: float, radius: float)
 	pen.to(pitch, pen.last_height(), radius)
 	pen.to(pitch, height, radius)
 	return pitch
-
-
-static func _leave(pen: PiecePen, across: float, height: float, pitch: float) -> void:
-	pen.to(across, height, 0.0)
-	pen.to(across + pitch * 0.5, height, 0.0)
 
 
 ## 上下的波浪，每個浪頭高低不一樣。
@@ -214,61 +223,77 @@ static func _spiral(pen: PiecePen, rng: RandomNumberGenerator, turns: int, pitch
 	pen.to(center_x + across + pitch, exit_y, 0.0)
 
 
-## 貓頭：左下巴、左臉頰、左耳尖、額頭、右耳尖、右臉頰、右下巴。
+## 貓頭：下巴、右臉頰、右耳尖、額頭、左耳尖、左臉頰，回到下巴。
 static func _cat(pen: PiecePen, rng: RandomNumberGenerator, tightness: float) -> void:
-	var radius := maxf(_radius(tightness) * 0.8, 0.25)
-	var base := LOW + 0.1
-	var left := _approach(pen, base, _pitch(tightness), radius) + 0.8
-	base = pen.last_height()
-	var ear := rng.randf_range(4.3, 4.75)
-	var brow := rng.randf_range(2.9, 3.4)
-	var wide := rng.randf_range(0.0, 0.7)
-	pen.to(left + 0.4, base, radius)
-	pen.to(left, 2.7, radius)
-	pen.to(left + 0.15, ear, radius)
-	pen.to(left + 1.0, brow, radius)
-	pen.to(left + 2.4 + wide, brow, radius)
-	pen.to(left + 3.25 + wide, ear, radius)
-	pen.to(left + 3.4 + wide, 2.7, radius)
-	pen.to(left + 3.0 + wide, base, radius)
-	_leave(pen, left + 4.2 + wide, base, _pitch(tightness))
+	var brow := rng.randf_range(0.62, 0.7)
+	var ear := rng.randf_range(0.02, 0.07)
+	var outline: Array[Vector3] = [
+		Vector3(0.75, 0.0, 0.7),
+		Vector3(1.0, 0.36, 0.9),
+		Vector3(1.0 - ear, 1.0, TIP_RADIUS),
+		Vector3(0.68, brow, TIP_RADIUS),
+		Vector3(0.32, brow, TIP_RADIUS),
+		Vector3(ear, 1.0, TIP_RADIUS),
+		Vector3(0.0, 0.36, 0.9),
+		Vector3(0.25, 0.0, TIP_RADIUS),
+	]
+	_trace(pen, outline, rng.randf_range(3.0, 3.4), tightness)
 
 
-## 皇冠：三個尖角。
+## 皇冠：平的底、三個朝上的尖角。
 static func _crown(pen: PiecePen, rng: RandomNumberGenerator, tightness: float) -> void:
-	var radius := maxf(_radius(tightness) * 0.8, 0.25)
-	var base := LOW + 0.1
-	var left := _approach(pen, base, _pitch(tightness), radius) + 0.8
-	base = pen.last_height()
-	var side_tip := rng.randf_range(3.6, 4.1)
-	var middle_tip := rng.randf_range(4.2, 4.75)
-	var dip := rng.randf_range(1.8, 2.3)
-	pen.to(left + 0.5, base, radius)
-	pen.to(left, side_tip, radius)
-	pen.to(left + 1.1, dip, radius)
-	pen.to(left + 1.95, middle_tip, radius)
-	pen.to(left + 2.8, dip, radius)
-	pen.to(left + 3.9, side_tip, radius)
-	pen.to(left + 3.4, base, radius)
-	_leave(pen, left + 4.6, base, _pitch(tightness))
+	var side_tip := rng.randf_range(0.8, 0.9)
+	var dip := rng.randf_range(0.34, 0.42)
+	var outline: Array[Vector3] = [
+		Vector3(0.88, 0.0, TIP_RADIUS),
+		Vector3(1.0, side_tip, TIP_RADIUS),
+		Vector3(0.7, dip, TIP_RADIUS),
+		Vector3(0.5, 1.0, TIP_RADIUS),
+		Vector3(0.3, dip, TIP_RADIUS),
+		Vector3(0.0, side_tip, TIP_RADIUS),
+		Vector3(0.12, 0.0, TIP_RADIUS),
+	]
+	_trace(pen, outline, rng.randf_range(2.7, 3.1), tightness)
 
 
-## 愛心，尖端朝下。
+## 愛心：尖端朝下，兩個圓頂朝上。
 static func _heart(pen: PiecePen, rng: RandomNumberGenerator, tightness: float) -> void:
-	var radius := maxf(_radius(tightness) * 0.8, 0.25)
-	var base := LOW + 0.1
-	var left := _approach(pen, base, _pitch(tightness), radius) + 0.6
-	base = pen.last_height()
-	var half := rng.randf_range(1.7, 2.0)
-	var middle := left + half
-	var dip := rng.randf_range(2.9, 3.3)
-	pen.to(middle - 0.35, base, radius)
-	pen.to(middle - half, 2.9, 0.6)
-	pen.to(middle - half + 0.25, HIGH, 0.6)
-	pen.to(middle - 0.5, HIGH, 0.45)
-	pen.to(middle, dip, radius)
-	pen.to(middle + 0.5, HIGH, 0.45)
-	pen.to(middle + half - 0.25, HIGH, 0.6)
-	pen.to(middle + half, 2.9, 0.6)
-	pen.to(middle + 0.35, base, radius)
-	_leave(pen, middle + half + 0.6, base, _pitch(tightness))
+	var dip := rng.randf_range(0.6, 0.68)
+	var outline: Array[Vector3] = [
+		Vector3(1.0, 0.55, 0.8),
+		Vector3(0.97, 1.0, 0.75),
+		Vector3(0.6, 1.0, 0.6),
+		Vector3(0.5, dip, TIP_RADIUS),
+		Vector3(0.4, 1.0, 0.6),
+		Vector3(0.03, 1.0, 0.75),
+		Vector3(0.0, 0.55, 0.8),
+		Vector3(0.44, 0.0, TIP_RADIUS),
+	]
+	_trace(pen, outline, rng.randf_range(3.1, 3.4), tightness)
+
+
+## 從缺口的右邊進去，沿著 outline 逆時針描一圈，從缺口的左邊出來，再從圖案的左邊繞上去。
+##
+## outline 的 x 是離圖案左緣、y 是離圖案底部幾成（照畫面看，不是造型的座標），z 是圓角。
+## 最後一點是缺口的左邊，缺口的右邊由這裡補上。圖案和左邊那條線合起來擺在正中間。
+static func _trace(pen: PiecePen, outline: Array[Vector3], tall: float, tightness: float) -> void:
+	var size := Vector2(PICTURE_WIDTH, tall) * lerpf(1.0, PICTURE_TIGHT_SCALE, tightness)
+	var pitch := _pitch(tightness)
+	var lane := lerpf(LOOSE_LANE, TIGHT_LANE, tightness)
+	var lane_y := MIDDLE + (size.x + lane) * 0.5
+	var left_y := lane_y - lane
+	var gate := outline[outline.size() - 1]
+	var stem_y := left_y - gate.x * size.x - GATE_WIDTH
+	var bottom := pitch * 2.0
+	if absf(pen.last_height() - stem_y) < SAME_HEIGHT:
+		# 差一點點就斜著過去，折兩個彎會太擠
+		pen.to(pitch * 0.5, pen.last_height(), TIGHT_RADIUS)
+		pen.to(pitch * 1.2, stem_y, TIGHT_RADIUS)
+	else:
+		pen.to(pitch, pen.last_height(), _radius(tightness))
+		pen.to(pitch, stem_y, _radius(tightness))
+	pen.to(bottom, stem_y, TIP_RADIUS)
+	for corner: Vector3 in outline:
+		pen.to(bottom + corner.y * size.y, left_y - corner.x * size.x, corner.z)
+	pen.to(bottom, lane_y, _radius(tightness))
+	pen.to(bottom + size.y + pitch * 0.5, lane_y, 0.0)

@@ -2,13 +2,13 @@ class_name Game
 extends Node3D
 ## 主場景：把手指的拖動交給 RunRules 算，再把結果畫出來、發出聲音。
 ##
-## 規則全部在 RunRules，這裡不判定任何事。鏡頭正面平視，只跟著環左右平移。
+## 規則全部在 RunRules，這裡不判定任何事。鏡頭正面平視，只跟著環上下平移。
 
 ## 結束之後，要等這麼久點一下才有反應，免得手還在拖就不小心點掉
 const NEXT_DELAY_SECONDS := 0.6
-## 環平常在畫面中間偏左這麼遠（公尺），右邊才看得到接下來的鐵絲
-const CAMERA_LEAD := 2.4
-## 環往回走不到這麼遠，鏡頭就不動。鐵絲常常折回來，鏡頭跟著來回晃會頭暈。
+## 環平常比畫面正中間低這麼多（公尺），大約在畫面下面三分之一的地方，上面才看得到接下來的鐵絲
+const CAMERA_LEAD := 2.1
+## 環往回走不到這麼遠，鏡頭就不動。鐵絲常常折回來，鏡頭跟著上下晃會頭暈。
 const CAMERA_BACK_SLACK := 2.0
 ## 鏡頭每秒追上環的快慢，越大跟得越緊
 const CAMERA_CATCH_UP := 4.0
@@ -22,9 +22,9 @@ var _ring: RingController
 var _hud: Hud
 var _scenery: StageScenery
 var _sounds: RunSounds
-var _best_score := BestStore.NO_RECORD
+var _best := BestStore.Record.new()
 ## 鏡頭跟的是這個位置，不是直接跟環
-var _anchor_x := 0.0
+var _anchor_y := 0.0
 ## 這一局已經慶祝過破紀錄了
 var _has_cheered := false
 var _is_over := false
@@ -34,7 +34,7 @@ var _waited_seconds := 0.0
 
 func _ready() -> void:
 	_build_stage()
-	_best_score = BestStore.load_score()
+	_best = BestStore.load_record()
 	start_run(randi())
 
 
@@ -51,10 +51,10 @@ func start_run(run_seed: int) -> void:
 	_rules = RunRules.new(run_seed)
 	_is_over = false
 	_has_cheered = false
-	_anchor_x = _rules.ring.center.x
-	_camera.position.x = _anchor_x + CAMERA_LEAD
-	_scenery.start_run()
-	_add_fresh()
+	_anchor_y = _rules.ring.center.y
+	_camera.position.y = _camera_target_y()
+	_scenery.start_run(_record_line_meters())
+	_scenery.add_pieces(_rules.take_fresh_pieces())
 	_ring.show_hurt(false)
 	_sounds.quiet()
 	_hud.hide_over()
@@ -70,10 +70,6 @@ func rules() -> RunRules:
 
 func is_over() -> bool:
 	return _is_over
-
-
-func best_score() -> int:
-	return _best_score
 
 
 ## 鐵絲平面上的一點在螢幕上的哪裡。
@@ -96,37 +92,19 @@ func _build_stage() -> void:
 
 
 func _play(delta: float) -> void:
+	_rules.pass_time(delta)
 	var drag_pixels := _ring.take_drag_pixels()
 	if drag_pixels != Vector2.ZERO:
 		_hud.show_hint(false)
 		var target := _point_on_wire_plane(screen_point(_rules.ring.center) + drag_pixels)
-		_show_step(_rules.drag_to(target))
-		_add_fresh()
+		_rules.drag_to(target)
+		_scenery.add_pieces(_rules.take_fresh_pieces())
 		_place_ring()
-	_rules.tick(delta, _ring.is_held())
 	_sounds.set_closeness(_rules.closeness() if _ring.is_held() else 0.0)
 	_cheer_new_record()
 	_show_numbers()
-	if _rules.ending != RunRules.Ending.NONE:
+	if _rules.is_over:
 		_finish()
-
-
-func _show_step(step: RunRules.Step) -> void:
-	for spark: SparkField.Spark in step.missed:
-		_scenery.miss_spark(spark)
-	if step.broken_chain > 0:
-		_hud.break_chain(step.broken_chain)
-		_sounds.break_chain()
-	for spark: SparkField.Spark in step.picked:
-		_scenery.take_spark(spark)
-	if not step.picked.is_empty():
-		_hud.pop_pick()
-		_sounds.pick(_rules.chain)
-
-
-func _add_fresh() -> void:
-	_scenery.add_pieces(_rules.take_fresh_pieces())
-	_scenery.add_sparks(_rules.take_fresh_sparks())
 
 
 func _place_ring() -> void:
@@ -135,30 +113,36 @@ func _place_ring() -> void:
 
 
 func _follow(delta: float) -> void:
-	var ring_x := _rules.ring.center.x
-	_anchor_x = clampf(_anchor_x, ring_x, ring_x + CAMERA_BACK_SLACK)
+	var ring_y := _rules.ring.center.y
+	_anchor_y = clampf(_anchor_y, ring_y, ring_y + CAMERA_BACK_SLACK)
 	var catch_up := 1.0 - exp(-CAMERA_CATCH_UP * delta)
-	_camera.position.x = lerpf(_camera.position.x, _anchor_x + CAMERA_LEAD, catch_up)
-	_scenery.follow(_camera.position.x)
+	_camera.position.y = lerpf(_camera.position.y, _camera_target_y(), catch_up)
+	_scenery.follow(_camera.position.y)
 	# 規則收掉哪一塊，畫面才收哪一塊。自己另外算的話，往回走會碰到看不見的鐵絲。
-	_scenery.drop_left_of(_rules.track.pieces[0].right_x)
-	_hud.follow_ring(screen_point(_rules.ring.center))
+	_scenery.drop_below(_rules.track.pieces[0].top_y)
+
+
+## 鏡頭想去的高度。開局時停在機台剛好貼著畫面下緣的地方，環走高了才跟上去。
+func _camera_target_y() -> float:
+	return maxf(_anchor_y + CAMERA_LEAD, StageLook.view_rect().get_center().y)
 
 
 func _show_numbers() -> void:
-	_hud.show_run(
-		_rules.score(),
-		_rules.furthest_meters,
-		_rules.power,
-		_rules.multiplier(),
-		_rules.chain,
-		_best_score
-	)
+	_hud.show_run(_rules.whole_meters(), _best.meters)
+
+
+## 破紀錄線畫在第幾公尺。還沒有紀錄就不畫。
+func _record_line_meters() -> float:
+	if _best.meters == BestStore.NO_RECORD:
+		return StageScenery.NO_RECORD_LINE
+	return RunRules.record_line_meters(_best.meters)
 
 
 ## 第一次玩沒有紀錄可以破，不慶祝。
 func _cheer_new_record() -> void:
-	if _has_cheered or _best_score == BestStore.NO_RECORD or _rules.score() <= _best_score:
+	if _has_cheered or _best.meters == BestStore.NO_RECORD:
+		return
+	if _rules.whole_meters() <= _best.meters:
 		return
 	_has_cheered = true
 	_scenery.show_record(_rules.ring.center)
@@ -169,32 +153,24 @@ func _finish() -> void:
 	_is_over = true
 	_waited_seconds = 0.0
 	_ring.release()
-	_sounds.quiet()
-	var is_touched := _rules.ending == RunRules.Ending.TOUCHED
-	if is_touched:
-		_ring.show_hurt(true)
-		_scenery.show_hit(_rules.ring.contact)
-		_hud.flash_hit()
-		_sounds.hit()
-	else:
-		_sounds.run_out()
-	var score := _rules.score()
-	var is_new_record := BestStore.is_believable(score) and score > _best_score
-	var is_saved := true
-	if is_new_record:
-		_best_score = score
-		if saves_records:
-			is_saved = BestStore.save_score(score)
-	_show_numbers()
-	_hud.show_over(
-		is_touched,
-		score,
-		_rules.furthest_meters,
-		_rules.longest_chain,
-		_best_score,
-		is_new_record,
-		is_saved
+	_ring.show_hurt(true)
+	_scenery.show_hit(_rules.ring.contact)
+	_hud.flash_hit()
+	_sounds.hit()
+	var record := BestStore.Record.new()
+	record.meters = _rules.whole_meters()
+	record.tenths = _rules.whole_tenths()
+	# 卡片要拿這一局跟之前的最佳比，先寫好字再換成新的
+	var is_new_record := (
+		BestStore.is_believable(record) and _rules.beats(_best.meters, _best.tenths)
 	)
+	var verdict := OverCard.verdict_text(record, _best, is_new_record)
+	if is_new_record:
+		_best = record
+		if saves_records and not BestStore.save_record(record):
+			verdict += OverCard.NOT_SAVED_TEXT
+	_show_numbers()
+	_hud.show_over(record, verdict, is_new_record)
 
 
 ## 螢幕上的一個點，對到鐵絲所在平面上的哪裡。

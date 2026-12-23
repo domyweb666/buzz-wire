@@ -67,7 +67,8 @@ var _halo_wanted := HALO_IDLE
 var _handle_side := 1.0
 var _handle: Node3D
 ## 握把在畫面上的角度，0 是朝正下方。目標不會朝正上方，直接從一個數字走到另一個數字就一定從下面繞。
-var _handle_angle := 0.0
+## 起點的鐵絲是直的，握把一開始就橫在左邊，開場才不會先甩一下。
+var _handle_angle := -PI * 0.5
 var _handle_wanted := 0.0
 var _is_hurt := false
 var _shake_left := 0.0
