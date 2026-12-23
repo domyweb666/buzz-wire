@@ -6,7 +6,7 @@ extends SceneTree
 const TRACK_COUNT := 4
 const TRACK_Y := 40.0
 ## U 形測試鐵絲的兩臂相距多遠。比最密的造型還密，環的一端會比內緣先碰到旁邊那一臂。
-const ARM_GAP := 0.29
+const ARM_GAP := 0.5
 const REACH := RingController.OUTER_RADIUS + WirePath.RADIUS
 ## 檢查「中間那段鐵絲是不是都在環裡」時，每隔這麼遠看一個點
 const BETWEEN_SAMPLE_METERS := 0.02

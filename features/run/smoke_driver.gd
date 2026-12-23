@@ -5,9 +5,10 @@ extends Node
 ## 用法：godot --path . res://features/run/smoke.tscn -- <截圖資料夾> <模式> <種子> <走幾秒>
 ## 模式 follow：沿鐵絲走完指定秒數。檢查還活著、公尺數有增加，量每一格花多久。
 ## 模式 offwire：走完指定秒數後把環拉離鐵絲。檢查立刻結束、太早點沒反應、等夠久點一下重來。
+## 模式 tilt：跟 follow 一樣走，但用假的重力方向斜手機，走完再看放開和換拿法會不會停。
 ## 模式 idle：走完指定秒數後按著不動，再放開不動。檢查沒有時間壓力，等多久都不會結束。
 
-const MODES: Array[String] = ["follow", "offwire", "idle"]
+const MODES: Array[String] = ["follow", "offwire", "idle", "tilt"]
 const PULL_PIXELS := Vector2(12.0, -12.0)
 ## 拉離鐵絲之後等結束最多等這麼久
 const ENDING_LIMIT_SECONDS := 5.0
@@ -17,6 +18,9 @@ const IDLE_SECONDS := 10.0
 const PATIENT_WAIT_SECONDS := 0.9
 ## 送出觸控事件之後等幾格，讓遊戲收到並處理完
 const SETTLE_FRAMES := 3
+## 假裝半躺著拿，和換成立著拿的重力方向
+const HOLD_GRAVITY := Vector3(0.0, -6.93, -6.93)
+const OTHER_GRAVITY := Vector3(0.0, -9.8, 0.0)
 const SHOTS := 4
 const LONGEST_FRAME_SECONDS := 1.0 / 30.0
 
@@ -39,6 +43,9 @@ func _ready() -> void:
 	# 一定要在遊戲開始之前關掉，試玩的分數才不會蓋掉玩家的最佳紀錄
 	_game.saves_records = false
 	add_child(_game)
+	if _mode == "tilt":
+		Input.set_gravity(HOLD_GRAVITY)
+		_game.steer_by_tilt(true)
 	_game.start_run(_run_seed)
 	await _wait_frames(SETTLE_FRAMES)
 	await _save_shot("start")
@@ -50,6 +57,8 @@ func _ready() -> void:
 		await _stay_still()
 	elif _mode == "offwire":
 		await _end_and_restart()
+	elif _mode == "tilt":
+		await _change_hold()
 	_report(walked)
 	get_tree().quit(0 if _problems.is_empty() else 1)
 
@@ -84,11 +93,38 @@ func _walk() -> void:
 		delta = minf(delta, LONGEST_FRAME_SECONDS)
 		seconds += delta
 		var rules := _game.rules()
-		var target := _game.screen_point(player.next_target(rules, delta))
-		_send_drag(target - _game.screen_point(rules.ring.center))
+		_lead_to(player.next_target(rules, delta), delta)
 		if seconds >= _walk_seconds * float(shots + 1) / float(SHOTS):
 			shots += 1
 			await _save_shot("play%d" % shots)
+
+
+## 用拖的或用斜的，把環帶往 target。
+func _lead_to(target: Vector3, delta: float) -> void:
+	var center := _game.rules().ring.center
+	if _mode != "tilt":
+		_send_drag(_game.screen_point(target) - _game.screen_point(center))
+		return
+	var wanted := (target - center) / delta
+	Input.set_gravity(TiltSteer.gravity_for(HOLD_GRAVITY, Vector2(wanted.x, wanted.y)))
+
+
+## 放開之後怎麼轉手機環都不能動，再按下去要從新的拿法重新算。
+func _change_hold() -> void:
+	_send_touch(false)
+	await _wait_frames(SETTLE_FRAMES)
+	var stopped_at := _game.rules().ring.center
+	Input.set_gravity(OTHER_GRAVITY)
+	await get_tree().create_timer(PATIENT_WAIT_SECONDS).timeout
+	_expect(_game.rules().ring.center == stopped_at, "放開之後轉手機，環不應該動")
+	_send_touch(true)
+	await get_tree().create_timer(PATIENT_WAIT_SECONDS).timeout
+	_expect(_game.rules().ring.center == stopped_at, "換拿法再按下去，環不應該自己動")
+	Input.set_gravity(TiltSteer.gravity_for(OTHER_GRAVITY, Vector2(0.0, -0.3)))
+	await _wait_frames(SETTLE_FRAMES)
+	_expect(_game.rules().ring.center.y < stopped_at.y, "換拿法之後往下斜，環要往下走")
+	_expect(not _game.is_over(), "換拿法不應該碰到")
+	await _save_shot("held")
 
 
 ## 停著不動，不管手有沒有按著，都不能結束。

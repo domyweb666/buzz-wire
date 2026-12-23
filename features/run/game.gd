@@ -1,6 +1,6 @@
 class_name Game
 extends Node3D
-## 主場景：把手指的拖動交給 RunRules 算，再把結果畫出來、發出聲音。
+## 主場景：把傾斜或拖動交給 RunRules 算，再把結果畫出來、發出聲音。
 ##
 ## 規則全部在 RunRules，這裡不判定任何事。鏡頭正面平視，只跟著環上下平移。
 
@@ -12,6 +12,9 @@ const CAMERA_LEAD := 2.1
 const CAMERA_BACK_SLACK := 2.0
 ## 鏡頭每秒追上環的快慢，越大跟得越緊
 const CAMERA_CATCH_UP := 4.0
+
+## 斜手機走的時候，畫面卡一下最多當成這麼久，環才不會自己衝一大段
+const LONGEST_TILT_SECONDS := 1.0 / 30.0
 
 ## false 就是這一局不寫玩家的最佳紀錄。自動試玩工具會關掉，真人玩的時候一直是 true。
 var saves_records := true
@@ -34,6 +37,7 @@ var _waited_seconds := 0.0
 
 func _ready() -> void:
 	_build_stage()
+	steer_by_tilt(OS.has_feature("mobile"))
 	_best = BestStore.load_record()
 	start_run(randi())
 
@@ -62,6 +66,12 @@ func start_run(run_seed: int) -> void:
 	_place_ring()
 	_follow(0.0)
 	_show_numbers()
+
+
+## 手機用斜的，電腦沒有感應器就用滑鼠拖。自動試玩工具也用它換操作方式。
+func steer_by_tilt(is_tilt: bool) -> void:
+	_ring.uses_tilt = is_tilt
+	_hud.set_hint_for_tilt(is_tilt)
 
 
 func rules() -> RunRules:
@@ -93,18 +103,31 @@ func _build_stage() -> void:
 
 func _play(delta: float) -> void:
 	_rules.pass_time(delta)
-	var drag_pixels := _ring.take_drag_pixels()
-	if drag_pixels != Vector2.ZERO:
+	var target := _wanted_center(delta)
+	if target != _rules.ring.center:
 		_hud.show_hint(false)
-		var target := _point_on_wire_plane(screen_point(_rules.ring.center) + drag_pixels)
 		_rules.drag_to(target)
 		_scenery.add_pieces(_rules.take_fresh_pieces())
 		_place_ring()
+	if _ring.is_tilt_missing():
+		_hud.show_tilt_missing()
 	_sounds.set_closeness(_rules.closeness() if _ring.is_held() else 0.0)
 	_cheer_new_record()
 	_show_numbers()
 	if _rules.is_over:
 		_finish()
+
+
+## 玩家這一格想把環帶到哪裡。沒有要動就是原地。
+func _wanted_center(delta: float) -> Vector3:
+	var center := _rules.ring.center
+	if _ring.uses_tilt:
+		var step := _ring.tilt_velocity() * minf(delta, LONGEST_TILT_SECONDS)
+		return center + Vector3(step.x, step.y, 0.0)
+	var drag_pixels := _ring.take_drag_pixels()
+	if drag_pixels == Vector2.ZERO:
+		return center
+	return _point_on_wire_plane(screen_point(center) + drag_pixels)
 
 
 func _place_ring() -> void:

@@ -45,7 +45,7 @@ const TIGHT_LANE := 0.6
 ## 圖案底下進去和出來的缺口多寬
 const GATE_WIDTH := 0.5
 ## 耳朵、尖角這些要尖的地方的圓角。改小要重跑 track_test.gd。
-const TIP_RADIUS := 0.2
+const TIP_RADIUS := 0.28
 
 
 ## 抽一塊。tightness 是 0 到 1，越大越密。回傳轉折點，第一點在 (0, entry_y)。

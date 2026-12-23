@@ -20,9 +20,12 @@ const FLASH_WHITE_PART := 0.25
 ## 卡片晚這麼久才出來，先讓人看到火花。這只是畫面，能不能點由 Game 算。
 const CARD_DELAY := 0.35
 const HINT_TEXT := "按住拖環，沿著鐵絲走\n碰到就結束"
+const TILT_HINT_TEXT := "按住畫面，斜手機帶著環走\n放開就停，碰到鐵絲就結束"
+const TILT_MISSING_TEXT := "讀不到手機的傾斜\n把遊戲關掉重開試試"
 
 var _meters_label: Label
 var _best_label: Label
+var _hint_label: Label
 var _hint_panel: PanelContainer
 var _dim: ColorRect
 var _flash: ColorRect
@@ -36,11 +39,11 @@ func _ready() -> void:
 	var font := HudStyle.bold_font()
 	add_child(HudStyle.new_vignette())
 	_add_number_panels(font)
-	var hint := HudStyle.new_label(font, 22, HudStyle.TEXT_COLOR)
-	hint.text = HINT_TEXT
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_label = HudStyle.new_label(font, 22, HudStyle.TEXT_COLOR)
+	_hint_label.text = HINT_TEXT
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# 放下緣，蓋在機台前面的桌面上，不蓋鐵絲，也不蓋閃電面板
-	_hint_panel = _corner_panel(hint, Control.PRESET_CENTER_BOTTOM)
+	_hint_panel = _corner_panel(_hint_label, Control.PRESET_CENTER_BOTTOM)
 	_dim = _full_rect(DIM_COLOR)
 	_card = OverCard.new(font)
 	add_child(_card)
@@ -75,6 +78,16 @@ func show_run(meters: int, best: int) -> void:
 
 func show_hint(is_visible: bool) -> void:
 	_hint_panel.visible = is_visible
+
+
+func set_hint_for_tilt(is_tilt: bool) -> void:
+	_hint_label.text = TILT_HINT_TEXT if is_tilt else HINT_TEXT
+
+
+## 環不會動的時候要說原因，不然玩家只會覺得壞了。
+func show_tilt_missing() -> void:
+	_hint_label.text = TILT_MISSING_TEXT
+	show_hint(true)
 
 
 func flash_hit() -> void:
