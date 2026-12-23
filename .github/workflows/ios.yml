@@ -93,8 +93,9 @@ jobs:
   ios-build:
     name: 打包並上傳（macOS）
     needs: check
-    # Apple 只收 iOS 26 SDK（Xcode 26）編的 app
-    runs-on: macos-26
+    # Apple 只收 iOS 26 SDK（Xcode 26）編的 app。
+    # macos-latest 現在就是 macos-26 那套系統，但排隊短很多（2026-12-23 查過）
+    runs-on: macos-latest
     timeout-minutes: 60
     env:
       BUILD_NUMBER: ${{ github.run_number }}
