@@ -32,7 +32,8 @@ func _check(is_true: bool, what: String) -> void:
 
 func _is_blank(progress: ProgressStore.Progress) -> bool:
 	var has_numbers := progress.best_score != 0 or progress.runs != 0 or progress.total_meters != 0
-	return not has_numbers and progress.got.is_empty() and progress.kinds.is_empty()
+	var has_marks := progress.has_learned_tilt or not progress.got.is_empty()
+	return not has_numbers and not has_marks and progress.kinds.is_empty()
 
 
 func _sample() -> ProgressStore.Progress:
@@ -42,6 +43,7 @@ func _sample() -> ProgressStore.Progress:
 	progress.total_meters = 345
 	progress.got = [&"10", &"big_spiral"]
 	progress.kinds = [PieceCatalog.WAVES, PieceCatalog.BIG_SPIRAL]
+	progress.has_learned_tilt = true
 	return progress
 
 
@@ -93,6 +95,9 @@ func _test_refuses_bad_marks() -> void:
 		"kind_start=1",
 		"kind_=1",
 		"kind_cat=true",
+		"learned_tilt=0",
+		"learned_tilt=11",
+		"learned_tilt",
 		'got_10=Object(Node,"name":"x")',
 		'got_Object(Node,"name":"x")=1',
 	]:
@@ -104,6 +109,8 @@ func _test_refuses_bad_marks() -> void:
 func _test_round_trip() -> void:
 	var text := ProgressStore.progress_text(_sample())
 	_check(ProgressStore.progress_text(ProgressStore.parse_progress(text)) == text, "寫出去再讀回來要一樣")
+	_check(ProgressStore.parse_progress(text).has_learned_tilt, "學會斜手機要記得住")
+	_check(not ProgressStore.parse_progress("runs=7\n").has_learned_tilt, "舊的存檔沒有這一行，當成還沒學會")
 	var full := _sample()
 	full.best_score = ProgressStore.HIGHEST_BELIEVABLE_SCORE
 	full.runs = ProgressStore.HIGHEST_BELIEVABLE_RUNS

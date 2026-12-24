@@ -25,6 +25,9 @@ const HINT_BOTTOM := 54.0
 
 var _numbers: RunNumbers
 var _hint: Label
+var _lesson: TiltLesson
+## 還沒學會斜手機，開局提示就用會動的示範，不用字
+var _shows_lesson := false
 var _flash: TextureRect
 var _flash_left := 0.0
 var _result_page: ResultPage
@@ -37,6 +40,8 @@ func _ready() -> void:
 	_numbers = RunNumbers.new(font)
 	add_child(_numbers)
 	_add_hint(font)
+	_lesson = TiltLesson.new()
+	add_child(_lesson)
 	_result_page = ResultPage.new(font)
 	_result_page.retry_pressed.connect(retry_pressed.emit)
 	_result_page.badges_pressed.connect(badges_pressed.emit)
@@ -68,7 +73,13 @@ func show_run(meters: int, best_meters: int) -> void:
 
 
 func show_hint(is_visible: bool) -> void:
-	_hint.visible = is_visible
+	_hint.visible = is_visible and not _shows_lesson
+	_lesson.visible = is_visible and _shows_lesson
+
+
+## 要在 show_hint 之前叫。
+func set_lesson(is_needed: bool) -> void:
+	_shows_lesson = is_needed
 
 
 func set_hint_for_tilt(is_tilt: bool) -> void:
@@ -78,6 +89,7 @@ func set_hint_for_tilt(is_tilt: bool) -> void:
 ## 環不會動的時候要說原因，不然玩家只會覺得壞了。
 func show_tilt_missing() -> void:
 	_hint.text = TILT_MISSING_TEXT
+	set_lesson(false)
 	show_hint(true)
 
 

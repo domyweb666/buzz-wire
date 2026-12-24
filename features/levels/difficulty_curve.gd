@@ -8,7 +8,7 @@ extends RefCounted
 
 const POINT_METERS: Array[float] = [0.0, 15.0, 40.0, 100.0, 250.0, 600.0, 1500.0]
 ## 環的洞有多大（半徑，公尺）。鐵絲半徑 0.065，剩下的就是手可以抖的空間。
-const RING_INNER_AT_POINTS: Array[float] = [0.24, 0.22, 0.21, 0.2, 0.19, 0.18, 0.165]
+const RING_INNER_AT_POINTS: Array[float] = [0.19, 0.175, 0.165, 0.1575, 0.15, 0.1425, 0.135]
 ## 造型有多密（0 到 1）：鐵絲來回的間距、圓角、一塊裡折幾次
 const TIGHTNESS_AT_POINTS: Array[float] = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0]
 ## 環一次縮這麼多，不是每一格都縮，畫面和判定才會永遠是同一個大小

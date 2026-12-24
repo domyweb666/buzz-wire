@@ -15,6 +15,8 @@ const CAMERA_CATCH_UP := 4.0
 
 ## 斜手機走的時候，畫面卡一下最多當成這麼久，環才不會自己衝一大段
 const LONGEST_TILT_SECONDS := 1.0 / 30.0
+## 斜著走過這麼遠就算學會了，之後開局不再播示範
+const LEARNED_METERS := 10
 
 ## false 就是不讀也不寫玩家的紀錄和進度。自動試玩工具會在開始前關掉，真人玩的時候一直是 true。
 var saves_records := true
@@ -63,6 +65,7 @@ func start_run(run_seed: int) -> void:
 	_ring.show_hurt(false)
 	_sounds.quiet()
 	_hud.hide_over()
+	_hud.set_lesson(_needs_lesson())
 	_hud.show_hint(true)
 	_place_ring()
 	_follow(0.0)
@@ -117,10 +120,23 @@ func _play(delta: float) -> void:
 	if _ring.is_tilt_missing():
 		_hud.show_tilt_missing()
 	_sounds.set_closeness(_rules.closeness() if _ring.is_held() else 0.0)
+	_repeat_lesson()
 	_cheer_new_record()
 	_show_numbers()
 	if _rules.is_over:
 		_finish()
+
+
+func _needs_lesson() -> bool:
+	return _ring.uses_tilt and not _progress.has_learned_tilt
+
+
+## 按了又放開、環還沒走滿 1 公尺，多半是還不知道要斜，所以再播一次。
+func _repeat_lesson() -> void:
+	if not _needs_lesson() or _ring.is_held() or _ring.is_tilt_missing():
+		return
+	if _rules.whole_meters() == 0:
+		_hud.show_hint(true)
 
 
 ## 玩家這一格想把環帶到哪裡。沒有要動就是原地。
@@ -193,6 +209,8 @@ func _finish() -> void:
 	_scenery.show_hit(_rules.ring.contact)
 	_hud.flash_hit()
 	_sounds.hit()
+	if _ring.uses_tilt and _rules.whole_meters() >= LEARNED_METERS:
+		_progress.has_learned_tilt = true
 	# 成就要跟這一局之前的最佳比，所以要在 _best 換成新紀錄之前算
 	var result := Achievements.finish_run(_rules, _progress, _best.meters)
 	result.is_saved = _keep_records()

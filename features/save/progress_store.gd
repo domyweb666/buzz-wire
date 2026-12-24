@@ -2,7 +2,8 @@ class_name ProgressStore
 extends RefCounted
 ## 本機的累計進度：最佳分數、玩了幾局、一共走幾公尺、拿到的成就、走過的造型。讀和寫都在這個檔案。
 ##
-## 存檔是純文字，一行一個「名字=整數」，成就是 got_<id>=1，造型是 kind_<名字>=1。
+## 存檔是純文字，一行一個「名字=整數」，成就是 got_<id>=1，造型是 kind_<名字>=1，
+## 學會斜手機是 learned_tilt=1。
 ## 看不懂的行一律跳過。最佳公尺在 BestStore 的 user://best_meters.cfg，這裡不碰。
 
 const SAVE_PATH := "user://progress.cfg"
@@ -12,6 +13,7 @@ const TOTAL_METERS_PREFIX := "total_meters="
 const GOT_PREFIX := "got_"
 const KIND_PREFIX := "kind_"
 const MARK_SUFFIX := "=1"
+const LEARNED_TILT_LINE := "learned_tilt=1"
 ## 超過這些一定是存檔被改過或壞掉。公尺的上限是一百萬，換成分數再加圖案和驚險也到不了一億。
 const HIGHEST_BELIEVABLE_SCORE := 100_000_000
 const HIGHEST_BELIEVABLE_RUNS := 10_000_000
@@ -31,6 +33,8 @@ class Progress:
 	var got: Array[StringName] = []
 	## 走完過的造型，不重複
 	var kinds: Array[StringName] = []
+	## 斜著走過一段了，開局不用再播示範
+	var has_learned_tilt: bool = false
 
 
 ## 存檔不存在、打不開、大得不合理，一律當成沒有進度。
@@ -57,6 +61,7 @@ static func parse_progress(text: String) -> Progress:
 	progress.total_meters = _read_number(text, TOTAL_METERS_PREFIX, HIGHEST_BELIEVABLE_TOTAL_METERS)
 	progress.got = _read_marks(text, GOT_PREFIX, _achievement_ids())
 	progress.kinds = _read_marks(text, KIND_PREFIX, PieceCatalog.KINDS)
+	progress.has_learned_tilt = _lines_of(text).has(LEARNED_TILT_LINE)
 	return progress
 
 
@@ -103,6 +108,8 @@ static func progress_text(progress: Progress) -> String:
 		lines.append(_mark_line(GOT_PREFIX, id))
 	for kind: StringName in progress.kinds:
 		lines.append(_mark_line(KIND_PREFIX, kind))
+	if progress.has_learned_tilt:
+		lines.append(LEARNED_TILT_LINE)
 	return "\n".join(lines) + "\n"
 
 
@@ -121,14 +128,19 @@ static func _mark_line(prefix: String, mark_name: StringName) -> String:
 static func _read_marks(
 	text: String, prefix: String, known: Array[StringName]
 ) -> Array[StringName]:
-	var lines: Array[String] = []
-	for line: String in text.split("\n"):
-		lines.append(line.strip_edges())
+	var lines := _lines_of(text)
 	var marks: Array[StringName] = []
 	for mark_name: StringName in known:
 		if lines.has(_mark_line(prefix, mark_name)):
 			marks.append(mark_name)
 	return marks
+
+
+static func _lines_of(text: String) -> Array[String]:
+	var lines: Array[String] = []
+	for line: String in text.split("\n"):
+		lines.append(line.strip_edges())
+	return lines
 
 
 static func _is_within(amount: int, highest: int) -> bool:

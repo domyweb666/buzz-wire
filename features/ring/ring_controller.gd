@@ -8,11 +8,11 @@ extends Node3D
 signal pressed
 
 ## 開局時洞的半徑，之後越走越小，見 DifficultyCurve。
-## 鐵絲在正中間時，離兩端的內緣各 0.175 公尺（畫面上 17.5 像素）。
-const INNER_RADIUS := 0.24
+## 鐵絲在正中間時，離兩端的內緣各 0.125 公尺（畫面上 12.5 像素）。
+const INNER_RADIUS := 0.19
 ## 環那一圈本身多粗（半徑）
 const THICKNESS := 0.025
-## 開局時環的兩端最外緣離環心多遠。全長 0.58 公尺，是畫面寬度的 8%。
+## 開局時環的兩端最外緣離環心多遠。全長 0.48 公尺，是畫面寬度的 7%。
 const OUTER_RADIUS := INNER_RADIUS + THICKNESS * 2.0
 
 ## true 是斜手機走，false 是用拖的
