@@ -1,21 +1,32 @@
 extends Node
 ## 自動試玩：用假的觸控事件帶著環走，存截圖，檢查規則有沒有照做，最後把結果印出來。
-## 這個工具不會寫玩家的最佳紀錄。
+## 這個工具不會讀也不會寫玩家的紀錄和進度。
 ##
 ## 用法：godot --path . res://features/run/smoke.tscn -- <截圖資料夾> <模式> <種子> <走幾秒>
 ## 模式 follow：沿鐵絲走完指定秒數。檢查還活著、公尺數有增加，量每一格花多久。
-## 模式 offwire：走完指定秒數後把環拉離鐵絲。檢查立刻結束、太早點沒反應、等夠久點一下重來。
+## 模式 offwire：走完指定秒數後把環拉離鐵絲。檢查立刻結束、太早按沒反應、點空白處不會重來、
+## 成就頁開得了也關得掉、按「再玩一次」才重來。
 ## 模式 tilt：跟 follow 一樣走，但用假的重力方向斜手機，走完再看放開和換拿法會不會停。
 ## 模式 idle：走完指定秒數後按著不動，再放開不動。檢查沒有時間壓力，等多久都不會結束。
 
 const MODES: Array[String] = ["follow", "offwire", "idle", "tilt"]
 const PULL_PIXELS := Vector2(12.0, -12.0)
+## 重來之後第一次按住，往上拖這麼多
+const FIRST_PULL_PIXELS := 20.0
 ## 拉離鐵絲之後等結束最多等這麼久
 const ENDING_LIMIT_SECONDS := 5.0
 ## 按著不動和放開不動各等這麼久。撿光點版停 8 秒就會沒電結束。
 const IDLE_SECONDS := 10.0
-## 結果畫面出來之後等這麼久再點，要比 Game.NEXT_DELAY_SECONDS 長
+## 結束畫面出來之後等這麼久再按，要比 Game.NEXT_DELAY_SECONDS 長
 const PATIENT_WAIT_SECONDS := 0.9
+## 結束畫面滑出來之後過這麼久，按鈕看得到但還不能按
+const TOO_EARLY_SECONDS := 0.15
+## 等成就卡和彩紙都停下來
+const SETTLED_SECONDS := 3.0
+const RETRY_TEXT := "再玩一次"
+const BADGES_TEXT := "成就"
+## 畫面左上角，不管哪一頁這裡都沒有按鈕
+const BLANK_SPOT := Vector2(12.0, 12.0)
 ## 送出觸控事件之後等幾格，讓遊戲收到並處理完
 const SETTLE_FRAMES := 3
 ## 假裝半躺著拿，和換成立著拿的重力方向
@@ -40,7 +51,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	_game = (load("res://features/run/main.tscn") as PackedScene).instantiate() as Game
-	# 一定要在遊戲開始之前關掉，試玩的分數才不會蓋掉玩家的最佳紀錄
+	# 一定要在遊戲開始之前關掉，試玩才不會動到玩家的紀錄，玩家的紀錄也不會影響試玩
 	_game.saves_records = false
 	add_child(_game)
 	if _mode == "tilt":
@@ -52,7 +63,7 @@ func _ready() -> void:
 	await _walk()
 	var walked := _game.rules()
 	_expect(not _game.is_over(), "沿著鐵絲走應該還活著，結果第 %.1f 公尺結束" % walked.furthest_meters)
-	_expect(walked.whole_meters() > 0, "公尺數應該會增加")
+	_expect(walked.furthest_meters > _walk_seconds, "只走了 %.1f 公尺，中途停住了" % walked.furthest_meters)
 	if _mode == "idle":
 		await _stay_still()
 	elif _mode == "offwire":
@@ -149,14 +160,62 @@ func _end_and_restart() -> void:
 	_send_touch(false)
 	await _wait_frames(SETTLE_FRAMES)
 	await _save_shot("ending")
-	await _tap()
-	_expect(_game.is_over(), "結束畫面剛出來就點，不應該有反應")
-	await get_tree().create_timer(PATIENT_WAIT_SECONDS).timeout
-	await _save_shot("card")
-	await _tap()
-	_expect(not _game.is_over(), "等夠久點一下應該重來")
+	await _check_too_early()
+	await _check_blank_and_badges()
+	await _tap_button(RETRY_TEXT)
+	_expect(not _game.is_over(), "按「再玩一次」應該重來")
 	_expect(_game.rules().whole_meters() == 0, "重來之後公尺數要從 0 開始")
+	_expect(_find_button(RETRY_TEXT) == null, "重來之後結束畫面要收掉")
 	await _save_shot("restarted")
+	await _check_first_hold()
+
+
+## 剛碰到、還有按鈕剛滑出來的時候按，都不能有反應。
+func _check_too_early() -> void:
+	await _tap(_finger)
+	_expect(_game.is_over(), "剛碰到就點，不應該有反應")
+	var waited := 0.0
+	while _find_button(RETRY_TEXT) == null and waited < ENDING_LIMIT_SECONDS:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	await get_tree().create_timer(TOO_EARLY_SECONDS).timeout
+	await _tap_button(RETRY_TEXT)
+	_expect(_game.is_over(), "結束畫面剛出來就按「再玩一次」，不應該有反應")
+	await get_tree().create_timer(PATIENT_WAIT_SECONDS).timeout
+
+
+func _check_blank_and_badges() -> void:
+	var stopped_at := _game.rules().ring.center
+	_finger = BLANK_SPOT
+	_send_touch(true)
+	_send_drag(PULL_PIXELS)
+	await _wait_frames(SETTLE_FRAMES)
+	_send_touch(false)
+	await _wait_frames(SETTLE_FRAMES)
+	_expect(_game.is_over(), "點空白處不應該重來")
+	_expect(_game.rules().ring.center == stopped_at, "結束畫面開著的時候拖，環不應該動")
+	await get_tree().create_timer(SETTLED_SECONDS).timeout
+	await _save_shot("card")
+	await _tap_button(BADGES_TEXT)
+	_expect(_find_button("返回") != null, "按「成就」應該打開成就頁")
+	await _save_shot("badges")
+	await _tap_button("返回")
+	_expect(_find_button("返回") == null, "按「返回」應該關掉成就頁")
+	_expect(_find_button(RETRY_TEXT) != null, "關掉成就頁之後，結束畫面應該還在")
+
+
+## 按「再玩一次」的那一下不能算按住環，真的按住才走，而且第一次按就要能走。
+func _check_first_hold() -> void:
+	var start := _game.rules().ring.center
+	_finger = _game.screen_point(start)
+	_send_drag(Vector2(0.0, -FIRST_PULL_PIXELS))
+	await _wait_frames(SETTLE_FRAMES)
+	_expect(_game.rules().ring.center == start, "重來之後還沒按住，環不應該動")
+	_send_touch(true)
+	_send_drag(Vector2(0.0, -FIRST_PULL_PIXELS))
+	await _wait_frames(SETTLE_FRAMES)
+	_expect(_game.rules().ring.center.y > start.y, "重來之後第一次按住，環就要能走")
+	_send_touch(false)
 
 
 func _report(rules: RunRules) -> void:
@@ -185,8 +244,26 @@ func _wait_frames(frames: int) -> void:
 		await get_tree().process_frame
 
 
-## 點一下再放開，等遊戲處理完。
-func _tap() -> void:
+## 現在看得到、字是 text 開頭的按鈕。沒有就回傳 null。
+func _find_button(text: String) -> Button:
+	for node: Node in _game.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button.text.begins_with(text) and button.is_visible_in_tree():
+			return button
+	return null
+
+
+func _tap_button(text: String) -> void:
+	var button := _find_button(text)
+	if button == null:
+		_expect(false, "畫面上找不到「%s」按鈕" % text)
+		return
+	await _tap(button.get_global_rect().get_center())
+
+
+## 在 spot 點一下再放開，等遊戲處理完。
+func _tap(spot: Vector2) -> void:
+	_finger = spot
 	_send_touch(true)
 	await _wait_frames(SETTLE_FRAMES)
 	_send_touch(false)

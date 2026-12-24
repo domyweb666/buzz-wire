@@ -1,9 +1,17 @@
 extends SceneTree
-## 一局規則的自動測試：走得過去、碰到就結束、往回走不扣、秒數和比紀錄、環越來越小、滋滋聲的遠近。
+## 一局規則的自動測試：走得過去、碰到就結束、往回走不扣、秒數和比紀錄、環越來越小、滋滋聲的遠近、
+## 分數、走完的造型、驚險閃過、鐵絲留得夠不夠。
 ## 跑法：godot --headless --path . --script res://features/run/run_rules_test.gd
 
 const RUN_SEED := 3
 const STEP_METERS := 0.03
+## 手可以抖的空間用掉這幾成：貼邊了但沒碰到（貼近程度大約 0.7）、只有一點點聲音（大約 0.4）
+const BRUSH_USED := 0.82
+const HUM_USED := 0.64
+## 最高的畫面看得到幾公尺、鏡頭在環上方多遠、開局時畫面下緣在哪裡
+const TALLEST_VIEW := 15.6
+const CAMERA_LEAD := 2.1
+const VIEW_BOTTOM_Y := -2.2
 
 var _failures := 0
 
@@ -16,6 +24,12 @@ func _init() -> void:
 	_test_beats()
 	_test_ring_shrinks()
 	_test_closeness()
+	_test_score()
+	_test_passed_pieces()
+	_test_near_miss()
+	_test_near_miss_spacing()
+	_test_hit_is_no_near_miss()
+	_test_wire_fills_view()
 	print("run_rules_test：%s" % ("全部通過" if _failures == 0 else "%d 項失敗" % _failures))
 	quit(1 if _failures > 0 else 0)
 
@@ -120,3 +134,131 @@ func _test_closeness() -> void:
 		_check(rules.closeness() > 0.0 and rules.closeness() < 1.0, "偏過去開始有滋滋聲")
 		rules.ring.offset = slack
 		_check(is_equal_approx(rules.closeness(), 1.0), "快碰到的時候最大聲")
+
+
+## 在原地往旁邊偏，用掉手可以抖的空間 used 成。
+func _lean(rules: RunRules, used: float) -> void:
+	var middle := rules.track.path.point_at(rules.ring.meters)
+	var axis := RingWalk.axis_at(rules.track.path, rules.ring.meters)
+	rules.drag_to(middle + axis * used * (rules.inner_radius() - WirePath.RADIUS))
+
+
+func _swing(rules: RunRules) -> void:
+	_lean(rules, BRUSH_USED)
+	_lean(rules, 0.0)
+
+
+func _test_score() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	_check(rules.score() == 0, "一開始 0 分")
+	rules.furthest_meters = 9.99
+	_check(rules.score() == 90, "沒走滿的公尺不算分")
+	rules.furthest_meters = 10.0
+	_check(rules.score() == 100, "走滿 1 公尺 10 分")
+	rules.pictures = [PieceCatalog.CAT, PieceCatalog.CAT]
+	_check(rules.score() == 200, "一個圖案 50 分，同一種走兩次算兩次")
+	rules.near_misses = 3
+	_check(rules.score() == 230, "驚險一次 10 分")
+	rules.run_seconds = 999.0
+	_check(rules.score() == 230, "秒數不影響分數")
+
+
+func _test_passed_pieces() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	var twin := Track.new(RUN_SEED)
+	twin.extend_to(200.0)
+	_walk(rules, 100.0)
+	var wanted: Array[StringName] = []
+	var wanted_pictures: Array[StringName] = []
+	var next_end := 0.0
+	for piece: Track.Piece in twin.pieces:
+		if piece.end_meters > rules.furthest_meters:
+			next_end = piece.end_meters
+			break
+		if piece.kind != &"start":
+			wanted.append(piece.kind)
+		if PieceCatalog.UPRIGHT_KINDS.has(piece.kind):
+			wanted_pictures.append(piece.kind)
+	_check(rules.track.pieces[0].start_meters > 0.0, "走這麼遠，前面的鐵絲應該收掉了")
+	_check(rules.passed_kinds == wanted, "走完的造型要照順序，收掉的也算，還沒走完的不算")
+	_check(not wanted_pictures.is_empty(), "這個種子 100 公尺內要有圖案才測得到")
+	_check(rules.pictures == wanted_pictures, "圖案只算貓、皇冠、愛心")
+	_walk(rules, next_end - STEP_METERS * 2.0)
+	_check(rules.passed_kinds.size() == wanted.size(), "差一點走完不算")
+	_walk(rules, next_end + STEP_METERS)
+	_check(rules.passed_kinds.size() == wanted.size() + 1, "走過尾端就算走完")
+
+
+func _test_near_miss() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	_walk(rules, 0.4)
+	_lean(rules, HUM_USED)
+	_lean(rules, 0.0)
+	_check(rules.near_misses == 0, "沒有貼到 0.6，不算驚險")
+	_check(is_inf(rules.first_brush_meters), "沒有貼到 0.6，不算貼過邊")
+	_lean(rules, BRUSH_USED)
+	_check(rules.closeness() >= RunRules.NEAR_MISS_FROM, "這樣偏要算貼邊")
+	_check(rules.near_misses == 0, "還沒閃開不算")
+	_check(rules.first_brush_meters == rules.furthest_meters, "記下第一次貼邊在哪裡")
+	_lean(rules, HUM_USED)
+	_check(rules.near_misses == 0, "還沒回到 0.1 以下不算")
+	_lean(rules, 0.0)
+	_check(rules.near_misses == 1, "閃開了算一次")
+	_check(rules.score() == RunRules.NEAR_MISS_POINTS, "驚險有加分")
+
+
+func _test_near_miss_spacing() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	_walk(rules, 0.2)
+	for count: int in range(20):
+		_swing(rules)
+	_check(rules.near_misses == 1, "同一個地方來回晃只算一次，現在 %d" % rules.near_misses)
+	_check(rules.first_brush_meters < 0.3, "第一次貼邊的地方不會被後面的蓋掉")
+	var counted_at := rules.furthest_meters
+	_walk(rules, counted_at + 0.9)
+	_swing(rules)
+	_check(rules.near_misses == 1, "多走不到 1 公尺不算")
+	_walk(rules, counted_at + 1.0 + STEP_METERS)
+	_swing(rules)
+	_check(not rules.is_over, "這幾次晃都不應該碰到")
+	_check(rules.near_misses == 2, "多走 1 公尺以上再算一次")
+	while rules.ring.meters > 0.3 and not rules.is_over:
+		rules.drag_to(rules.track.path.point_at(rules.ring.meters - STEP_METERS))
+	_swing(rules)
+	_check(rules.near_misses == 2, "退回去晃，最遠沒有變，不算")
+
+
+func _test_hit_is_no_near_miss() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	_walk(rules, 0.4)
+	_check(rules.hit_kind == &"", "還沒碰到")
+	_lean(rules, BRUSH_USED)
+	_lean(rules, 1.5)
+	_check(rules.is_over, "偏過頭就碰到")
+	_lean(rules, 0.0)
+	_check(rules.near_misses == 0, "碰到的那次不算驚險")
+	_check(rules.hit_kind == &"start", "起點那段碰到是 start")
+	rules = RunRules.new(RUN_SEED)
+	_walk(rules, 100.0)
+	_lean(rules, 1.5)
+	var wanted: StringName = &""
+	for piece: Track.Piece in rules.track.pieces:
+		if piece.start_meters <= rules.ring.meters and rules.ring.meters < piece.end_meters:
+			wanted = piece.kind
+	_check(rules.is_over and rules.hit_kind == wanted, "碰到的造型是環所在的那一塊")
+
+
+## 最高的畫面從頭走到 100 公尺，上緣的鐵絲都接好了，下緣的還沒收掉。
+func _test_wire_fills_view() -> void:
+	var rules := RunRules.new(RUN_SEED)
+	var half_view := TALLEST_VIEW * 0.5
+	var highest_y := rules.ring.center.y
+	while rules.ring.meters < 100.0 and not rules.is_over:
+		_walk(rules, rules.ring.meters + 0.5)
+		highest_y = maxf(highest_y, rules.ring.center.y)
+		# 鏡頭最高跟到走過最高的地方，最低就在環上方
+		var highest_camera := maxf(highest_y + CAMERA_LEAD, VIEW_BOTTOM_Y + half_view)
+		_check(rules.track.top_y() >= highest_camera + half_view, "畫面上緣的鐵絲還沒接")
+		var lowest_edge := rules.ring.center.y + CAMERA_LEAD - half_view
+		var first := rules.track.pieces[0]
+		_check(first.start_meters == 0.0 or first.points[0].y <= lowest_edge, "畫面下緣的鐵絲收掉了")

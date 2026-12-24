@@ -1,235 +1,129 @@
 shader_type spatial;
-// 起點下方的金屬機台，整座畫在一片板子上：桌面、長條機身、警示斜條紋、中間的控制台、
-// 發紅光的閃電面板、兩條紅燈、螺絲。鏡頭是正面平視，所以立體感靠明暗畫出來：
-// 頂面亮、正面由上往下變暗、斜邊一邊亮一邊暗。機台輪廓以外的地方不畫，露出後面的背景。
-render_mode unshaded, shadows_disabled;
+// 起點的木桌面、木頭底座、紅色和藍綠色按鈕、閃電、黃銅套管。
+// 全部用設計稿的座標畫（寬 390，左右正中間是 195，桌面上緣是 734，數字越大越下面）。
+render_mode unshaded, shadows_disabled, depth_draw_never, depth_test_disabled;
 
-// 背景的壁燈在左右的哪裡（公尺），機台頂面靠近它的那邊比較亮
-uniform float lamp_x = 0.0;
-// 閃電面板和紅燈有多亮，1 是平常；碰到的時候由程式調高調低做出閃爍
-uniform float panel_power = 1.0;
-// 碰到的時候整座機台泛紅的程度，0 到 1
-uniform float alarm = 0.0;
+// 設計稿的 1 像素是幾公尺
+uniform float design_pixel = 0.0184615;
+// 桌面的上緣在場景裡多高（公尺），設計稿的座標從這裡對過來
+uniform float table_top_y = -0.26;
+// 閃電亮多少：0 是平常的深棕色，1 是最亮
+uniform float bolt_power = 0.0;
 
-const float TABLE_TOP = -1.08;
-const float SLAB_TOP = -0.22;
-const float SLAB_LIP = -0.34;
-const float STRIPE_LOW = -1.02;
-const float STRIPE_HIGH = -0.82;
-// 斜條紋、髮絲紋、條紋上的磨損，每公尺各有幾格
-const float STRIPES_PER_METER = 2.3;
-const float BRUSH_PER_METER = 1.7;
-const float WEAR_PER_METER = 9.0;
-// 機身兩旁的螺絲離正中間多遠
-const float SLAB_SCREW = 2.75;
-const float CONSOLE_TOP = -0.20;
-const float CONSOLE_LIP = -0.32;
-const float CONSOLE_BOTTOM = -1.20;
-const float CONSOLE_HALF_TOP = 1.92;
-const float CONSOLE_HALF_BOTTOM = 2.26;
-const vec2 PANEL_AT = vec2(0.0, -0.76);
-const vec3 STEEL_DARK = vec3(0.105, 0.110, 0.155);
-const vec3 STEEL_FACE = vec3(0.160, 0.168, 0.225);
-const vec3 STEEL_TOP = vec3(0.330, 0.340, 0.430);
-const vec3 WARM = vec3(1.0, 0.74, 0.46);
-const vec3 RED = vec3(1.0, 0.16, 0.10);
-const vec3 HOT = vec3(1.0, 0.50, 0.26);
-const vec3 YELLOW = vec3(0.95, 0.70, 0.06);
-// 畫面上大約一個像素寬（公尺），邊緣用它柔化
-const float PIXEL = 0.01;
-const int BOLT_CORNERS = 7;
-const vec2 BOLT[7] = {
-	vec2(-0.05, 1.0), vec2(-0.52, -0.10), vec2(-0.04, -0.10), vec2(-0.24, -1.0),
-	vec2(0.52, 0.20), vec2(0.04, 0.20), vec2(0.44, 1.0)
-};
+const vec3 TABLE = vec3(0.612, 0.424, 0.235);
+const vec3 TABLE_EDGE = vec3(0.780, 0.604, 0.400);
+const vec3 BASE = vec3(0.745, 0.549, 0.337);
+const vec3 BASE_EDGE = vec3(0.867, 0.710, 0.522);
+const vec3 BASE_SIDE = vec3(0.478, 0.306, 0.149);
+const vec3 GRAIN = vec3(0.431, 0.263, 0.106);
+const float GRAIN_STRENGTH = 0.32;
+const vec3 DARK_WOOD = vec3(0.369, 0.204, 0.075);
+const vec3 BRASS_DARK = vec3(0.541, 0.361, 0.094);
+const vec3 BRASS_LIGHT = vec3(0.953, 0.831, 0.541);
+const vec3 RED = vec3(0.824, 0.286, 0.231);
+const vec3 TEAL = vec3(0.173, 0.502, 0.525);
+const vec3 BOLT = vec3(0.290, 0.165, 0.047);
+const vec3 BOLT_LIT = vec3(1.0, 0.890, 0.480);
+const float TABLE_TOP = 734.0;
+const vec2 BOLT_AT = vec2(187.4, 696.175);
+const float BOLT_SCALE = 0.95;
+const vec2 BOLT_POINTS[7] = vec2[7](
+	vec2(9.0, 0.0), vec2(0.0, 15.0), vec2(7.0, 15.0), vec2(4.0, 27.0),
+	vec2(16.0, 10.0), vec2(9.0, 10.0), vec2(13.0, 0.0)
+);
 
-// 這一點在世界的哪裡（公尺），x = 0 是控制台的正中間
 varying vec2 spot;
 
-float inside(float distance_out) {
-	return 1.0 - smoothstep(-PIXEL * 0.5, PIXEL * 0.5, distance_out);
+vec3 to_linear(vec3 seen) {
+	return mix(seen / 12.92, pow((seen + 0.055) / 1.055, vec3(2.4)), step(0.04045, seen));
 }
 
-float round_box(vec2 point, vec2 half_size, float corner) {
-	vec2 away = abs(point) - half_size + corner;
-	return length(max(away, vec2(0.0))) + min(max(away.x, away.y), 0.0) - corner;
+// 圓角方塊的邊離這一點多遠，裡面是負的。corner 是左上角。
+float box_edge(vec2 point, vec2 corner, vec2 size, float bend) {
+	vec2 away = abs(point - corner - size * 0.5) - size * 0.5 + bend;
+	return length(max(away, 0.0)) + min(max(away.x, away.y), 0.0) - bend;
 }
 
-float chamfer_box(vec2 point, vec2 half_size, float chamfer) {
-	vec2 away = abs(point) - half_size;
-	return max(max(away.x, away.y), (away.x + away.y + chamfer) * 0.7071);
+float inside(float edge, float pixel) {
+	return clamp(0.5 - edge / pixel, 0.0, 1.0);
 }
 
-float bolt_distance(vec2 point) {
-	float nearest = dot(point - BOLT[0], point - BOLT[0]);
+// 三條彎彎的木紋，往下每 26、往旁邊每 390 重複一次
+float grain(vec2 point, float pixel) {
+	float turn = point.x * 6.2831853 / 390.0;
+	float row = mod(point.y, 26.0);
+	vec3 lines = vec3(
+		5.0 - 0.9 * sin(turn) + 1.6 * sin(turn * 2.0 + 2.6),
+		14.3 + 1.3 * sin(turn * 2.0 + 0.4),
+		22.0 - 1.1 * sin(turn * 2.0 - 0.3)
+	);
+	vec3 away = abs(vec3(row) - lines);
+	return inside(min(away.x, min(away.y, away.z)) - 0.5, pixel) * GRAIN_STRENGTH;
+}
+
+vec4 button(vec2 point, vec2 center, vec3 tint, float pixel) {
+	vec3 seen = mix(DARK_WOOD, tint, inside(length(point - center) - 10.0, pixel));
+	float shine = inside(length(point - center + vec2(3.0, 4.0)) - 3.0, pixel);
+	seen = mix(seen, vec3(1.0), 0.5 * shine);
+	float rim = length(point - center - vec2(0.0, 2.0)) - 11.0;
+	return vec4(seen, max(inside(rim, pixel), inside(length(point - center) - 10.0, pixel)));
+}
+
+float bolt_edge(vec2 point) {
+	float nearest = 1e6;
 	float side = 1.0;
-	int last = BOLT_CORNERS - 1;
-	for (int corner = 0; corner < BOLT_CORNERS; corner++) {
-		vec2 edge = BOLT[last] - BOLT[corner];
-		vec2 from_corner = point - BOLT[corner];
-		vec2 off_edge = from_corner - edge * clamp(dot(from_corner, edge) / dot(edge, edge), 0.0, 1.0);
-		nearest = min(nearest, dot(off_edge, off_edge));
-		bool above = point.y >= BOLT[corner].y;
-		bool below = point.y < BOLT[last].y;
-		bool left_of = edge.x * from_corner.y > edge.y * from_corner.x;
-		if ((above && below && left_of) || (!above && !below && !left_of)) {
+	for (int index = 0; index < 7; index++) {
+		vec2 here = BOLT_POINTS[index];
+		vec2 before = BOLT_POINTS[(index + 6) % 7];
+		vec2 span = before - here;
+		vec2 away = point - here;
+		vec2 gap = away - span * clamp(dot(away, span) / dot(span, span), 0.0, 1.0);
+		nearest = min(nearest, dot(gap, gap));
+		bvec3 cross_over = bvec3(point.y >= here.y, point.y < before.y, span.x * away.y > span.y * away.x);
+		if (all(cross_over) || all(not(cross_over))) {
 			side = -side;
 		}
-		last = corner;
 	}
 	return side * sqrt(nearest);
 }
 
-float cell_shade(vec2 cell) {
-	return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-}
-
-float value_noise(vec2 point) {
-	vec2 cell = floor(point);
-	vec2 blend = fract(point);
-	blend = blend * blend * (3.0 - 2.0 * blend);
-	float low = mix(cell_shade(cell), cell_shade(cell + vec2(1.0, 0.0)), blend.x);
-	float high = mix(cell_shade(cell + vec2(0.0, 1.0)), cell_shade(cell + vec2(1.0, 1.0)), blend.x);
-	return mix(low, high, blend.y);
-}
-
-// 金屬表面橫向的髮絲紋，讓大片的平面不會像塑膠
-float brushed(vec2 point) {
-	return 0.93 + 0.14 * value_noise(vec2(point.x * BRUSH_PER_METER, point.y * 95.0));
-}
-
-// 壁燈照下來，離燈越近越亮
-float lamp_reach() {
-	float away = (spot.x - lamp_x) / 3.6;
-	return exp(-away * away);
-}
-
-vec3 screw(vec3 under, vec2 point, vec2 center) {
-	vec2 offset = point - center;
-	float away = length(offset);
-	const float RADIUS = 0.055;
-	vec3 shade = under * (1.0 - 0.5 * inside(away - RADIUS - 0.018));
-	float dome = 0.72 + 0.42 * (offset.y * 0.8 - offset.x * 0.5) / RADIUS;
-	vec3 head = vec3(0.40, 0.41, 0.50) * dome;
-	head *= 1.0 - 0.75 * inside(abs(offset.x * 0.6 + offset.y * 0.8) - 0.010);
-	return mix(shade, head, inside(away - RADIUS));
-}
-
-vec3 table(vec2 point) {
-	vec3 shade = vec3(0.026, 0.024, 0.042);
-	float near_machine = smoothstep(-2.1, TABLE_TOP, point.y);
-	float under_console = exp(-pow(point.x / 1.5, 2.0));
-	// 桌面是亮面的，映出面板的紅光和壁燈的暖光
-	shade += RED * 0.20 * panel_power * under_console * near_machine;
-	shade += WARM * 0.035 * lamp_reach() * near_machine;
-	return shade;
-}
-
-vec3 slab(vec2 point) {
-	if (point.y > SLAB_LIP) {
-		vec3 top = STEEL_TOP * (0.62 + 0.55 * lamp_reach()) + WARM * 0.10 * lamp_reach();
-		// 頂面靠前緣那一線最亮，是倒角在反光
-		top += vec3(0.22) * smoothstep(SLAB_LIP + 0.030, SLAB_LIP, point.y);
-		return top * brushed(point);
-	}
-	float height = (point.y - TABLE_TOP) / (SLAB_LIP - TABLE_TOP);
-	vec3 face = STEEL_DARK * mix(0.60, 1.25, height) * brushed(point);
-	// 頂面壓在正面上緣的陰影
-	face *= 1.0 - 0.40 * smoothstep(0.07, 0.0, SLAB_LIP - point.y);
-	// 一道橫向的溝，下緣帶一線反光
-	face *= 1.0 - 0.55 * inside(abs(point.y + 0.60) - 0.012);
-	face += vec3(0.07) * inside(abs(point.y + 0.625) - 0.006);
-	if (point.y > STRIPE_LOW && point.y < STRIPE_HIGH) {
-		float band = fract((point.x + point.y) * STRIPES_PER_METER);
-		float is_yellow = smoothstep(0.0, 0.04, band) - smoothstep(0.5, 0.54, band);
-		float rise = (point.y - STRIPE_LOW) / (STRIPE_HIGH - STRIPE_LOW);
-		vec3 stripes = mix(vec3(0.035, 0.035, 0.045), YELLOW, is_yellow);
-		face = stripes * mix(0.70, 1.05, rise) * (0.80 + 0.20 * value_noise(point * WEAR_PER_METER));
-	}
-	face = screw(face, point, vec2(-SLAB_SCREW, -0.47));
-	face = screw(face, point, vec2(SLAB_SCREW, -0.47));
-	return face;
-}
-
-vec3 light_panel(vec3 under, vec2 point) {
-	vec2 offset = point - PANEL_AT;
-	float frame = chamfer_box(offset, vec2(0.56, 0.30), 0.11);
-	float glass = chamfer_box(offset, vec2(0.52, 0.26), 0.10);
-	vec3 shade = mix(under, vec3(0.30, 0.31, 0.39) * (0.75 + 0.9 * (offset.y + 0.3)), inside(frame));
-	vec3 lit = vec3(0.13, 0.012, 0.012) + RED * 0.42 * panel_power * exp(-dot(offset, offset) * 9.0);
-	float bolt = bolt_distance(offset / 0.20) * 0.20;
-	lit += RED * 1.1 * panel_power * exp(-max(bolt, 0.0) / 0.045);
-	lit = mix(lit, mix(RED, HOT, 0.75) * 1.9 * panel_power, inside(bolt));
-	// 玻璃上緣一道斜斜的反光
-	lit += vec3(0.05) * smoothstep(0.10, 0.26, offset.y);
-	return mix(shade, lit, inside(glass));
-}
-
-vec3 light_bar(vec3 under, vec2 point, float center_x) {
-	float bar = round_box(point - vec2(center_x, PANEL_AT.y), vec2(0.27, 0.058), 0.058);
-	vec3 shade = under * (1.0 - 0.6 * inside(bar - 0.022));
-	shade += RED * 0.55 * panel_power * exp(-max(bar, 0.0) / 0.05);
-	return mix(shade, mix(RED, HOT, 0.45) * 1.7 * panel_power, inside(bar));
-}
-
-vec3 console(vec2 point, float half_width) {
-	float across = point.x;
-	if (point.y > CONSOLE_LIP) {
-		vec3 top = STEEL_TOP * (0.70 + 0.60 * lamp_reach()) + WARM * 0.12 * lamp_reach();
-		top += vec3(0.25) * smoothstep(CONSOLE_LIP + 0.030, CONSOLE_LIP, point.y);
-		return top * brushed(point);
-	}
-	float height = (point.y - CONSOLE_BOTTOM) / (CONSOLE_LIP - CONSOLE_BOTTOM);
-	vec3 face = STEEL_FACE * mix(0.62, 1.22, height) * brushed(point);
-	face *= 1.0 - 0.40 * smoothstep(0.07, 0.0, CONSOLE_LIP - point.y);
-	// 兩邊的斜面：左邊朝著光比較亮，右邊背光比較暗
-	float to_side = half_width - abs(across);
-	float bevel = 1.0 - smoothstep(0.075, 0.085, to_side);
-	face = mix(face, face * (across < 0.0 ? 1.75 : 0.55), bevel);
-	// 中間凹下去的一塊深色面板，上緣有陰影、下緣有一線反光
-	vec2 from_plate = point - PANEL_AT;
-	float plate = round_box(from_plate, vec2(1.52, 0.36), 0.07);
-	vec3 sunk = STEEL_DARK * (0.62 + 0.30 * height) * brushed(point);
-	sunk *= 1.0 - 0.5 * smoothstep(0.30, 0.36, from_plate.y);
-	face = mix(face, sunk, inside(plate));
-	face += vec3(0.10) * inside(abs(plate) - 0.007) * smoothstep(0.0, -0.3, from_plate.y);
-	face = light_bar(face, point, -1.06);
-	face = light_bar(face, point, 1.06);
-	face = light_panel(face, point);
-	face = screw(face, point, vec2(-1.74, -0.47));
-	face = screw(face, point, vec2(1.74, -0.47));
-	face = screw(face, point, vec2(-1.92, -1.05));
-	face = screw(face, point, vec2(1.92, -1.05));
-	return face;
-}
-
 void vertex() {
-	spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xy;
+	vec2 place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xy;
+	spot = vec2(195.0, TABLE_TOP) + vec2(place.x, table_top_y - place.y) / design_pixel;
 }
 
 void fragment() {
-	vec2 point = spot;
-	float console_rise = clamp((point.y - CONSOLE_BOTTOM) / (CONSOLE_TOP - CONSOLE_BOTTOM), 0.0, 1.0);
-	float half_width = mix(CONSOLE_HALF_BOTTOM, CONSOLE_HALF_TOP, console_rise);
-	bool in_console = abs(point.x) < half_width
-		&& point.y > CONSOLE_BOTTOM && point.y < CONSOLE_TOP;
-	bool in_slab = point.y > TABLE_TOP && point.y < SLAB_TOP;
-	vec3 shade;
-	if (in_console) {
-		shade = console(point, half_width);
-	} else if (in_slab) {
-		shade = slab(point);
-		// 控制台凸出來，在兩旁的機身上留一點影子
-		float beside = abs(point.x) - half_width;
-		shade *= 1.0 - 0.45 * smoothstep(0.22, 0.0, beside);
-	} else if (point.y <= TABLE_TOP) {
-		shade = table(point);
-		// 機台壓在桌面上的影子
-		shade *= 1.0 - 0.6 * smoothstep(0.10, 0.0, TABLE_TOP - point.y);
-	} else {
-		discard;
+	float pixel = fwidth(spot.y);
+	float streaks = grain(spot, pixel);
+	// 由後往前一層一層疊：桌面、底座的側面、底座、上面的零件
+	vec3 seen = mix(TABLE, GRAIN, streaks);
+	seen = mix(seen, TABLE_EDGE, inside(spot.y - TABLE_TOP - 4.0, pixel));
+	float cover = inside(TABLE_TOP - spot.y, pixel);
+	float side_face = inside(box_edge(spot, vec2(96.0, 686.0), vec2(198.0, 54.0), 10.0), pixel);
+	seen = mix(seen, BASE_SIDE, side_face);
+	float face = inside(box_edge(spot, vec2(96.0, 680.0), vec2(198.0, 54.0), 10.0), pixel);
+	seen = mix(seen, mix(BASE, GRAIN, streaks), face);
+	float lip = inside(box_edge(spot, vec2(98.0, 681.0), vec2(194.0, 3.0), 1.5), pixel);
+	seen = mix(seen, BASE_EDGE, lip * face);
+	cover = max(cover, max(side_face, face));
+
+	vec2 from_hole = (spot - vec2(195.0, 682.0)) / vec2(13.0, 5.0);
+	float hole = inside((length(from_hole) - 1.0) * 5.0, pixel);
+	seen = mix(seen, DARK_WOOD, hole);
+	float collar = inside(box_edge(spot, vec2(186.0, 668.0), vec2(18.0, 14.0), 3.0), pixel);
+	float around = (spot.x - 186.0) / 18.0;
+	float shine = around < 0.35 ? around / 0.35 : (1.0 - around) / 0.65;
+	seen = mix(seen, mix(BRASS_DARK, BRASS_LIGHT, clamp(shine, 0.0, 1.0)), collar);
+	cover = max(cover, max(hole, collar));
+
+	vec4 red = button(spot, vec2(130.0, 707.0), RED, pixel);
+	vec4 teal = button(spot, vec2(260.0, 707.0), TEAL, pixel);
+	seen = mix(mix(seen, red.rgb, red.a), teal.rgb, teal.a);
+	vec2 on_bolt = (spot - BOLT_AT) / BOLT_SCALE;
+	if (abs(on_bolt.x - 8.0) < 10.0 && abs(on_bolt.y - 13.5) < 16.0) {
+		float bolt = inside(bolt_edge(on_bolt), pixel);
+		seen = mix(seen, mix(BOLT, BOLT_LIT, bolt_power), bolt);
 	}
-	shade += RED * 0.10 * alarm;
-	// 上面的顏色是照螢幕上看到的深淺調的，交給引擎之前要換算回去，不然整片會泛白
-	ALBEDO = pow(max(shade, vec3(0.0)), vec3(2.2));
+	ALBEDO = to_linear(seen);
+	ALPHA = cover;
 }

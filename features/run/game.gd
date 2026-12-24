@@ -4,7 +4,7 @@ extends Node3D
 ##
 ## 規則全部在 RunRules，這裡不判定任何事。鏡頭正面平視，只跟著環上下平移。
 
-## 結束之後，要等這麼久點一下才有反應，免得手還在拖就不小心點掉
+## 結束之後，按鈕要等這麼久才收，免得手還在拖就不小心點掉。ResultPage 照這個數字鎖按鈕。
 const NEXT_DELAY_SECONDS := 0.6
 ## 環平常比畫面正中間低這麼多（公尺），大約在畫面下面三分之一的地方，上面才看得到接下來的鐵絲
 const CAMERA_LEAD := 2.1
@@ -16,7 +16,7 @@ const CAMERA_CATCH_UP := 4.0
 ## 斜手機走的時候，畫面卡一下最多當成這麼久，環才不會自己衝一大段
 const LONGEST_TILT_SECONDS := 1.0 / 30.0
 
-## false 就是這一局不寫玩家的最佳紀錄。自動試玩工具會關掉，真人玩的時候一直是 true。
+## false 就是不讀也不寫玩家的紀錄和進度。自動試玩工具會在開始前關掉，真人玩的時候一直是 true。
 var saves_records := true
 
 var _rules: RunRules
@@ -26,26 +26,26 @@ var _hud: Hud
 var _scenery: StageScenery
 var _sounds: RunSounds
 var _best := BestStore.Record.new()
+var _progress := ProgressStore.Progress.new()
 ## 鏡頭跟的是這個位置，不是直接跟環
 var _anchor_y := 0.0
 ## 這一局已經慶祝過破紀錄了
 var _has_cheered := false
 var _is_over := false
-## 結束的畫面出現多久了
-var _waited_seconds := 0.0
 
 
 func _ready() -> void:
 	_build_stage()
 	steer_by_tilt(OS.has_feature("mobile"))
-	_best = BestStore.load_record()
+	if saves_records:
+		_best = BestStore.load_record()
+		_progress = ProgressStore.load_progress()
+		Achievements.backfill(_progress, _best.meters)
 	start_run(randi())
 
 
 func _process(delta: float) -> void:
-	if _is_over:
-		_waited_seconds += delta
-	else:
+	if not _is_over:
 		_play(delta)
 	_follow(delta)
 
@@ -59,6 +59,7 @@ func start_run(run_seed: int) -> void:
 	_camera.position.y = _camera_target_y()
 	_scenery.start_run(_record_line_meters())
 	_scenery.add_pieces(_rules.take_fresh_pieces())
+	_ring.release()
 	_ring.show_hurt(false)
 	_sounds.quiet()
 	_hud.hide_over()
@@ -92,11 +93,15 @@ func _build_stage() -> void:
 	_camera = StageLook.add_camera(self)
 	_scenery = StageScenery.new()
 	add_child(_scenery)
+	_fit_view()
+	get_viewport().size_changed.connect(_fit_view)
 	_ring = RingController.new()
 	add_child(_ring)
 	_ring.pressed.connect(_on_ring_pressed)
 	_hud = Hud.new()
 	add_child(_hud)
+	_hud.retry_pressed.connect(_on_retry_pressed)
+	_hud.badges_pressed.connect(_on_badges_pressed)
 	_sounds = RunSounds.new()
 	add_child(_sounds)
 
@@ -145,9 +150,18 @@ func _follow(delta: float) -> void:
 	_scenery.drop_below(_rules.track.pieces[0].top_y)
 
 
-## 鏡頭想去的高度。開局時停在機台剛好貼著畫面下緣的地方，環走高了才跟上去。
+## 視窗大小變了就重算鏡頭：1 公尺永遠一樣大，螢幕高就多看上下，寬就多看左右的牆。
+func _fit_view() -> void:
+	var view_size := StageLook.view_size(get_viewport().get_visible_rect().size)
+	_camera.size = view_size.y
+	_camera.position.y = _camera_target_y()
+	_scenery.fit_view(view_size)
+	_scenery.follow(_camera.position.y)
+
+
+## 鏡頭想去的高度。開局時停在木桌面剛好貼著畫面下緣的地方，環走高了才跟上去。
 func _camera_target_y() -> float:
-	return maxf(_anchor_y + CAMERA_LEAD, StageLook.view_rect().get_center().y)
+	return maxf(_anchor_y + CAMERA_LEAD, StageLook.VIEW_BOTTOM_Y + _camera.size * 0.5)
 
 
 func _show_numbers() -> void:
@@ -174,26 +188,32 @@ func _cheer_new_record() -> void:
 
 func _finish() -> void:
 	_is_over = true
-	_waited_seconds = 0.0
 	_ring.release()
 	_ring.show_hurt(true)
 	_scenery.show_hit(_rules.ring.contact)
 	_hud.flash_hit()
 	_sounds.hit()
+	# 成就要跟這一局之前的最佳比，所以要在 _best 換成新紀錄之前算
+	var result := Achievements.finish_run(_rules, _progress, _best.meters)
+	result.is_saved = _keep_records()
+	_show_numbers()
+	_hud.show_over(result)
+
+
+## 把這一局的最佳公尺和累計進度存起來。回傳有沒有全部存成功，不用存也算成功。
+func _keep_records() -> bool:
 	var record := BestStore.Record.new()
 	record.meters = _rules.whole_meters()
 	record.tenths = _rules.whole_tenths()
-	# 卡片要拿這一局跟之前的最佳比，先寫好字再換成新的
-	var is_new_record := (
-		BestStore.is_believable(record) and _rules.beats(_best.meters, _best.tenths)
-	)
-	var verdict := OverCard.verdict_text(record, _best, is_new_record)
-	if is_new_record:
+	var is_furthest := BestStore.is_believable(record) and _rules.beats(_best.meters, _best.tenths)
+	if is_furthest:
 		_best = record
-		if saves_records and not BestStore.save_record(record):
-			verdict += OverCard.NOT_SAVED_TEXT
-	_show_numbers()
-	_hud.show_over(record, verdict, is_new_record)
+	if not saves_records:
+		return true
+	# 兩個檔都要試著存，一個失敗不能害另一個沒存
+	var is_progress_saved := ProgressStore.save_progress(_progress)
+	var is_best_saved := not is_furthest or BestStore.save_record(record)
+	return is_progress_saved and is_best_saved
 
 
 ## 螢幕上的一個點，對到鐵絲所在平面上的哪裡。
@@ -211,5 +231,11 @@ func _point_on_wire_plane(on_screen: Vector2) -> Vector3:
 func _on_ring_pressed() -> void:
 	if not _is_over:
 		_hud.show_hint(false)
-	elif _waited_seconds >= NEXT_DELAY_SECONDS:
-		start_run(randi())
+
+
+func _on_retry_pressed() -> void:
+	start_run(randi())
+
+
+func _on_badges_pressed() -> void:
+	_hud.show_badges(_progress.got)

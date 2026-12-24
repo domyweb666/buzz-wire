@@ -1,34 +1,17 @@
 class_name StageScenery
 extends Node3D
-## 所有只管好看的東西：鐵絲的管子和光暈、支架、起點柱、破紀錄線、背景、機台、火花。
+## 所有只管好看的東西：洞洞板、鐵絲和它的影子、木棒、起點的底座、破紀錄線、火花。
 ##
 ## 鐵絲一塊一塊接上來，這裡就一塊一塊做、一塊一塊收。都不參與判定。
-## 背景不會真的往上擺一長排：板子跟著鏡頭走，畫的內容往下捲，每隔一段重複。機台只在起點有一座。
+## 牆不會真的往上擺一長排：板子跟著鏡頭走，孔往下捲，每隔一格重複。桌面和底座只在起點有一座。
 
-const BACKDROP_SHADER := preload("res://features/run/factory_backdrop.gdshader")
-const GLOW_SHADER := preload("res://features/wire/glow_tube.gdshader")
-## 背景放在所有東西的最後面
-const BACKDROP_DEPTH := -4.0
-## 鏡頭走 1 公尺，背景只捲這麼多公尺，看起來才遠
-const BACKDROP_PARALLAX := 0.5
-## 背景每隔這麼高重複一次。比畫面高（12.8）高，同一盞燈才不會同時出現兩次。
-const BACKDROP_PERIOD := 17.3
-## 兩側的鋼柱跟鐵絲同速捲，短臂才像鎖在上面。柱子上的螺栓每隔這麼高重複一次。
-const COLUMN_PERIOD := 1.6
-## 背景的壁燈畫在哪裡（左右、第幾公尺高），真的燈也擺在那裡
-const LAMP_X := 1.15
-const LAMP_Y := 7.4
-const LAMP_LIGHT_COLOR := Color(1.0, 0.8, 0.55)
-const LAMP_LIGHT_DEPTH := 2.5
-const LAMP_LIGHT_ENERGY := 1.2
-const LAMP_LIGHT_RANGE := 14.0
-## 離鏡頭這麼遠開始變暗，到兩盞壁燈的正中間剛好全暗，換成下一盞的時候才看不到跳
-const LAMP_FADE_FROM := 4.0
-## 鐵絲外面那一圈暖色光暈伸到離中心線多遠。光暈是另外疊的一層，只發光、不參與判定。
-const HALO_RADIUS := 0.17
-## 光暈整圈退到鐵絲後面：它只從鐵絲的兩側露出來，不會疊在鐵絲上把鍍鉻的反光蓋成一片白。
-## 要退得比「光暈半徑的平方減鐵絲半徑的平方」開根號（0.157）還多。
-const HALO_DEPTH := -0.16
+const WIRE_SHADER := preload("res://features/wire/copper_wire.gdshader")
+## 鐵絲那條帶子的一半寬：鐵絲加描邊，再留一點給變淡的邊緣
+const WIRE_HALF_WIDTH := WirePath.RADIUS + 0.035
+## 孔的間隔。跟 pegboard.gdshader 的 PEG_GAP 一樣。
+const PEG_GAP := 0.72
+## 牆的板子每一邊比畫面多出這麼多，邊緣才不會露出來
+const WALL_SPARE := 0.5
 ## 還沒有紀錄，不畫破紀錄線
 const NO_RECORD_LINE := -1.0
 ## 進到畫面上緣外面這麼近還沒做好的，馬上做完，不再慢慢來
@@ -51,45 +34,49 @@ class Chore:
 
 var _stretches: Array[Stretch] = []
 var _chores: Array[Chore] = []
-var _sight_top := 0.0
 var _record_meters := NO_RECORD_LINE
-var _backdrop: MeshInstance3D
-var _backdrop_material: ShaderMaterial
-var _lamp_light: OmniLight3D
+var _view_size := StageLook.view_size(Vector2(720.0, 1280.0))
+var _camera_y := 0.0
+var _wall: MeshInstance3D
 var _base: MachineBase
 var _hit_sparks: HitSparks
 ## 每一塊共用同一份材質，才不用一直重新準備
-var _wire_material: StandardMaterial3D
-var _halo_material: ShaderMaterial
-var _bracket_paint: StandardMaterial3D
+var _wire_paint: ShaderMaterial
+var _bracket_paint: ShaderMaterial
 
 
 func _ready() -> void:
-	_backdrop = StageLook.new_painted_strip(BACKDROP_SHADER, StageLook.VIEW_SIZE.y)
-	_backdrop.position.z = BACKDROP_DEPTH
-	_backdrop_material = _backdrop.material_override as ShaderMaterial
-	_backdrop_material.set_shader_parameter("period", BACKDROP_PERIOD)
-	_backdrop_material.set_shader_parameter("column_period", COLUMN_PERIOD)
-	_backdrop_material.set_shader_parameter("lamp_at", Vector2(LAMP_X, LAMP_Y))
-	add_child(_backdrop)
-	_lamp_light = OmniLight3D.new()
-	_lamp_light.light_color = LAMP_LIGHT_COLOR
-	_lamp_light.omni_range = LAMP_LIGHT_RANGE
-	add_child(_lamp_light)
+	_wall = MeshInstance3D.new()
+	_wall.mesh = QuadMesh.new()
+	_wall.material_override = StageLook.wall_paint()
+	_wall.position.z = StageLook.WALL_DEPTH
+	add_child(_wall)
 	_base = MachineBase.new()
 	add_child(_base)
-	_wire_material = StageLook.chrome_wire()
-	_halo_material = ShaderMaterial.new()
-	_halo_material.shader = GLOW_SHADER
+	_wire_paint = new_wire_paint(StageLook.LAYER_WIRE)
 	_bracket_paint = WireBrackets.new_paint()
 	_hit_sparks = HitSparks.new()
 	add_child(_hit_sparks)
-	follow(StageLook.view_rect().get_center().y)
+	fit_view(_view_size)
 
 
 func _process(_delta: float) -> void:
 	if not _chores.is_empty():
 		_do_next_chore()
+
+
+static func new_wire_paint(layer: int) -> ShaderMaterial:
+	var paint := StageLook.new_paint(WIRE_SHADER, layer)
+	paint.set_shader_parameter("wire_radius", WirePath.RADIUS)
+	return paint
+
+
+## 視窗大小變了就叫。view_size 是鏡頭看得到多寬多高（公尺）。
+func fit_view(view_size: Vector2) -> void:
+	_view_size = view_size
+	(_wall.mesh as QuadMesh).size = view_size + Vector2.ONE * WALL_SPARE
+	StageLook.wall_paint().set_shader_parameter("view_size", view_size)
+	follow(_camera_y)
 
 
 ## 新的一局開始前叫：上一局的東西全部收掉。record_meters 是破紀錄線在第幾公尺。
@@ -111,13 +98,13 @@ func add_pieces(pieces: Array[Track.Piece]) -> void:
 		stretch.top_y = piece.top_y
 		_stretches.append(stretch)
 		add_child(stretch.holder)
-		# 走一次 WirePath 把重複的點濾掉，跟判定用的一樣；重複的點會在光暈上留一道細痕
+		# 走一次 WirePath 把重複的點濾掉，跟判定用的一樣；重複的點沒有方向，帶子會裂開
 		var path := WirePath.new()
 		path.append_points(piece.points)
 		var bottom_y := piece.points[0].y
 		_add_chore(bottom_y, _add_wire.bind(stretch.holder, path))
-		_add_chore(bottom_y, _add_halo.bind(stretch.holder, path))
-		_add_chore(bottom_y, _add_supports.bind(stretch.holder, path, piece.kind))
+		_add_chore(bottom_y, _add_shadow.bind(stretch.holder, path))
+		_add_chore(bottom_y, _add_supports.bind(stretch.holder, path))
 		if piece.start_meters <= _record_meters and _record_meters < piece.end_meters:
 			var mark_meters := _record_meters - piece.start_meters
 			_add_chore(bottom_y, _add_record_mark.bind(stretch.holder, path, mark_meters))
@@ -133,19 +120,12 @@ func drop_below(height: float) -> void:
 
 ## 每一格叫，camera_y 是鏡頭現在的高度。
 func follow(camera_y: float) -> void:
-	_sight_top = camera_y + StageLook.VIEW_SIZE.y * 0.5
-	var home_y := StageLook.view_rect().get_center().y
+	_camera_y = camera_y
+	_wall.position.y = camera_y
+	var paint := StageLook.wall_paint()
 	# 走很遠之後數字會大到 shader 算不準，先在這裡繞回一個重複以內
-	var scroll := fposmod(home_y + (camera_y - home_y) * BACKDROP_PARALLAX, BACKDROP_PERIOD)
-	_backdrop.position.y = camera_y
-	_backdrop_material.set_shader_parameter("scroll", scroll)
-	_backdrop_material.set_shader_parameter("column_scroll", fposmod(camera_y, COLUMN_PERIOD))
-	var half_period := BACKDROP_PERIOD * 0.5
-	var lamp_offset := wrapf(LAMP_Y - scroll, -half_period, half_period)
-	_lamp_light.position = Vector3(LAMP_X, camera_y + lamp_offset, LAMP_LIGHT_DEPTH)
-	_lamp_light.light_energy = (
-		LAMP_LIGHT_ENERGY * (1.0 - smoothstep(LAMP_FADE_FROM, half_period, absf(lamp_offset)))
-	)
+	paint.set_shader_parameter("scroll", fposmod(camera_y, PEG_GAP))
+	paint.set_shader_parameter("table_rise", MachineBase.TABLE_TOP_Y - camera_y)
 	_finish_visible_chores()
 
 
@@ -173,30 +153,29 @@ func _do_next_chore() -> void:
 
 
 func _finish_visible_chores() -> void:
-	while not _chores.is_empty() and _chores[0].bottom_y < _sight_top + READY_MARGIN:
+	while not _chores.is_empty() and _chores[0].bottom_y < _sight_top() + READY_MARGIN:
 		_do_next_chore()
 
 
-## 畫出來的管子用的就是判定的那一串點。每一塊的頭尾都是直的，兩塊的管口剛好對在一起。
+## 畫面上緣現在多高。
+func _sight_top() -> float:
+	return _camera_y + _view_size.y * 0.5
+
+
+## 畫出來的鐵絲用的就是判定的那一串點。每一塊的頭尾都是直的，兩塊的頭尾剛好對在一起。
 func _add_wire(holder: Node3D, path: WirePath) -> void:
 	var wire := MeshInstance3D.new()
-	wire.mesh = WireMesh.build(path.points(), WirePath.RADIUS)
-	wire.material_override = _wire_material
+	wire.mesh = WireMesh.build(path.points(), WIRE_HALF_WIDTH)
+	wire.material_override = _wire_paint
 	holder.add_child(wire)
 
 
-func _add_halo(holder: Node3D, path: WirePath) -> void:
-	var halo := MeshInstance3D.new()
-	halo.mesh = WireMesh.build(path.points(), HALO_RADIUS)
-	halo.material_override = _halo_material
-	halo.position.z = HALO_DEPTH
-	holder.add_child(halo)
+func _add_shadow(holder: Node3D, path: WirePath) -> void:
+	holder.add_child(StageLook.new_shadow(path.points()))
 
 
-func _add_supports(holder: Node3D, path: WirePath, kind: StringName) -> void:
+func _add_supports(holder: Node3D, path: WirePath) -> void:
 	holder.add_child(WireBrackets.build(path, _bracket_paint))
-	if kind == &"start":
-		holder.add_child(EndPosts.build_start(path.point_at(0.0)))
 
 
 func _add_record_mark(holder: Node3D, path: WirePath, mark_meters: float) -> void:

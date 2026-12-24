@@ -1,4 +1,4 @@
-# 畫 App 圖示和開場畫面：深藍底、發光的鐵絲、套在上面的黃環，顏色照遊戲裡的樣子。
+# 畫 App 圖示（開場畫面是另外的徽章圖，不在這裡畫）：深藍底、發光的鐵絲、套在上面的黃環，顏色照遊戲裡的樣子。
 # 用法（在專案根目錄，要有 Pillow）：python tools/icon/make_icon.py
 import math
 import pathlib
@@ -8,7 +8,6 @@ from PIL import Image, ImageDraw, ImageFilter
 OUT = pathlib.Path(__file__).resolve().parents[2] / "features/hud"
 SIZE = 1024
 SCALE = 2  # 先畫兩倍大再縮，邊緣才平滑
-BACKGROUND = (5, 5, 13)
 
 
 def wire_y(x: float) -> float:
@@ -63,12 +62,6 @@ def main() -> None:
     # Apple 不收帶透明通道的圖示
     icon = canvas.convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
     icon.save(OUT / "app_icon.png")
-
-    rounded = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(rounded).rounded_rectangle([0, 0, SIZE - 1, SIZE - 1], 225, fill=255)
-    splash = Image.new("RGB", (720, 1280), BACKGROUND)
-    splash.paste(icon.resize((240, 240), Image.LANCZOS), (240, 520), rounded.resize((240, 240), Image.LANCZOS))
-    splash.save(OUT / "app_splash.png")
 
 
 if __name__ == "__main__":
