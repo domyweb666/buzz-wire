@@ -29,6 +29,7 @@ var _flash: TextureRect
 var _flash_left := 0.0
 var _result_page: ResultPage
 var _badge_page: BadgePage
+var _ads: AdBanner
 
 
 func _ready() -> void:
@@ -44,11 +45,17 @@ func _ready() -> void:
 	_badge_page = BadgePage.new(font)
 	_badge_page.closed.connect(_on_badges_closed)
 	add_child(_badge_page)
+	var is_trial := OS.has_feature(AdBanner.FAKE_FEATURE)
+	_ads = AdBanner.new(
+		AdBanner.pick_source(OS.is_debug_build(), OS.get_cmdline_user_args(), is_trial)
+	)
+	add_child(_ads)
 	_add_flash()
 	hide_over()
 
 
 func _process(delta: float) -> void:
+	_place_banner()
 	if _flash_left <= 0.0:
 		return
 	_flash_left -= delta
@@ -83,12 +90,13 @@ func flash_hit() -> void:
 ## 碰到的那一刻就叫。結束畫面自己會等一下才滑出來，先讓人看到火花。
 func show_over(result: RunResult) -> void:
 	show_hint(false)
-	_result_page.show_run(result)
+	_result_page.show_run(result, _ads.height_for(result))
 
 
 func hide_over() -> void:
 	_badge_page.hide()
 	_result_page.close()
+	_place_banner()
 	_numbers.show()
 
 
@@ -107,6 +115,12 @@ func _on_badges_closed() -> void:
 func _set_result_covered(is_covered: bool) -> void:
 	_result_page.visible = not is_covered
 	_result_page.set_process(not is_covered)
+	_place_banner()
+
+
+## 橫幅只跟著結束畫面走：滑到定位才出現，一關掉或被成就頁蓋住就收。
+func _place_banner() -> void:
+	_ads.keep_at(_result_page.banner_top())
 
 
 func _on_result_visibility_changed() -> void:

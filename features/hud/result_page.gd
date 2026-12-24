@@ -24,6 +24,7 @@ const CARDS_AT := SCORE_AT + 0.2
 var _font: Font
 var _result: RunResult
 var _layout: ResultLayout
+var _banner_height := 0.0
 var _seconds := 0.0
 var _score: ResultScore
 var _bill: ResultBill
@@ -69,8 +70,10 @@ func _gui_input(event: InputEvent) -> void:
 
 
 ## 碰到的那一刻就叫，什麼時候滑出來、按鈕什麼時候能按都由這一頁自己算。
-func show_run(result: RunResult) -> void:
+## banner_height 是上面要幫橫幅廣告留多高，0 是不留。這一局就照這個排到底。
+func show_run(result: RunResult, banner_height: float) -> void:
 	_result = result
+	_banner_height = banner_height
 	_seconds = 0.0
 	_badges.text = "成就 %d/%d" % [result.got_total, Achievements.all().size()]
 	visible = false
@@ -89,6 +92,13 @@ func close() -> void:
 	_result = null
 	visible = false
 	set_process(false)
+
+
+## 現在橫幅該放在哪個高度。這一頁沒開、還在滑、或這一局沒有橫幅，都是 ResultLayout.NO_BANNER。
+func banner_top() -> float:
+	if not visible or _layout == null or _share(SHOW_AT, SLIDE_SECONDS) < 1.0:
+		return ResultLayout.NO_BANNER
+	return _layout.banner_top
 
 
 func _settled_at() -> float:
@@ -114,7 +124,7 @@ func _place() -> void:
 	if _result == null:
 		return
 	var insets := HudStyle.safe_insets(get_viewport())
-	_layout = ResultLayout.new(size.y, insets, GoalCards.count_of(_result))
+	_layout = ResultLayout.new(size.y, insets, GoalCards.count_of(_result), _banner_height)
 	var corner := _origin() + Vector2(HudStyle.SIDE, 0.0)
 	var width := HudStyle.COLUMN_WIDTH - HudStyle.SIDE * 2.0
 	_retry.position = corner + Vector2(0.0, _layout.retry_top)

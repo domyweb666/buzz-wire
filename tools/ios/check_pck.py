@@ -6,7 +6,7 @@ import sys
 
 # 開頭是這些的都不准進包（自動試玩工具、內部文件、打包用的檔案）
 FORBIDDEN = [
-    "features/run/smoke", "features/run/sim_player", "features/run/survival_run", "tools/", "build/", "dl/", ".vibe/", ".claude/", ".github/",
+    "features/run/smoke", "features/hud/ad_smoke", "features/run/sim_player", "features/run/survival_run", "tools/", "build/", "dl/", ".vibe/", ".claude/", ".github/",
 ]
 REQUIRED = [
     "project.binary", "features/run/main.tscn.remap", "features/run/game.gdc",

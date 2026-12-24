@@ -64,6 +64,8 @@ gh secret set ASC_ISSUER_ID -R $repo
 
 不要直接 `git push`。`.vibe` 裡有內部紀錄，發布腳本只放打包要用的檔案。沒給標籤只會更新公開的程式，不會打包。
 
+**送 App Store 上架前，一定要把 `export_presets.cfg` 的 `custom_features="fake_ads"` 拿掉。**這行會讓結束畫面出現灰色的測試橫幅，只給 TestFlight 試玩用。
+
 介面加了新的字，要先重跑 `tools/font/subset_font.py`。忘了跑，打包會變紅提醒你。
 
 第一次要到 App Store Connect 的 TestFlight 頁建一個內部測試群組，把自己加進去。
