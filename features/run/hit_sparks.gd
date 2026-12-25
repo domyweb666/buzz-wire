@@ -8,22 +8,22 @@ extends Node3D
 const STAR_SHADER := preload("res://features/run/hit_star.gdshader")
 const SPARK_COUNT := 40
 const SPARK_SECONDS := 0.6
-const SPARK_SLOWEST := 1.5
-const SPARK_FASTEST := 7.0
-const SPARK_GRAVITY := Vector2(0.0, -9.0)
+const SPARK_SLOWEST := 2.25
+const SPARK_FASTEST := 10.5
+const SPARK_GRAVITY := Vector2(0.0, -13.5)
 ## 每秒留下幾成的速度，火星才會越飛越慢
 const SPARK_DRAG := 0.12
-const SPARK_WIDTH := 0.045
+const SPARK_WIDTH := 0.0675
 ## 火星拉多長：每秒飛 1 公尺就拉這麼長（公尺）
 const SPARK_STRETCH := 0.05
-const SPARK_SHORTEST := 0.045
+const SPARK_SHORTEST := 0.0675
 ## 火星的顏色輪流用這幾個
 const HIT_COLORS: Array[Color] = [Color("ffc94d"), Color("fff1d6"), Color("ff9a3c")]
 const CHEER_COLORS: Array[Color] = [Color("ffc94d"), Color("fff0b8"), Color("f5b52e")]
 ## 破紀錄的火星往上噴，散開的角度比較窄
 const CHEER_SPREAD := 1.1
 ## 星形爆點最長的尖角到對面多寬。不能大到把環整個蓋住。
-const STAR_SIZE := 0.62
+const STAR_SIZE := 0.8
 ## 爆點先放大、停一下、再淡掉
 const STAR_SECONDS := 0.6
 const STAR_GROW_SECONDS := 0.07

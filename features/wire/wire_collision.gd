@@ -114,6 +114,19 @@ static func distance_to_wire(points: PackedVector3Array, probe: Vector3) -> floa
 	return sqrt(nearest_squared)
 
 
+## 同上，但只比 segments 列出來的那幾段（WirePath.segments_near 給的），整片都是鐵絲時才夠快。
+static func ring_end_touches_segments(
+	points: PackedVector3Array,
+	segments: PackedInt32Array,
+	ring_end: Vector3,
+	touching_distance: float
+) -> bool:
+	for index: int in segments:
+		if distance_to_segment(ring_end, points[index], points[index + 1]) < touching_distance:
+			return true
+	return false
+
+
 ## 環的一端（圓心在 ring_end、粗細 ring_thickness）有沒有碰到鐵絲的任何一段。
 static func ring_end_touches_wire(
 	points: PackedVector3Array, ring_end: Vector3, ring_thickness: float, wire_radius: float

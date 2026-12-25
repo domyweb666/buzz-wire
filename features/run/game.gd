@@ -2,21 +2,20 @@ class_name Game
 extends Node3D
 ## 主場景：把傾斜或拖動交給 RunRules 算，再把結果畫出來、發出聲音。
 ##
-## 規則全部在 RunRules，這裡不判定任何事。鏡頭正面平視，只跟著環上下平移。
+## 規則全部在 RunRules，這裡不判定任何事。鏡頭正面平視，環走到上一層才往上平移，
+## 在同一層裡上上下下畫面都不動，不然梳子走起來會頭暈。
 
 ## 結束之後，按鈕要等這麼久才收，免得手還在拖就不小心點掉。ResultPage 照這個數字鎖按鈕。
 const NEXT_DELAY_SECONDS := 0.6
-## 環平常比畫面正中間低這麼多（公尺），大約在畫面下面三分之一的地方，上面才看得到接下來的鐵絲
-const CAMERA_LEAD := 2.1
-## 環往回走不到這麼遠，鏡頭就不動。鐵絲常常折回來，鏡頭跟著上下晃會頭暈。
-const CAMERA_BACK_SLACK := 2.0
-## 鏡頭每秒追上環的快慢，越大跟得越緊
-const CAMERA_CATCH_UP := 4.0
+## 畫面下緣比環所在的那一層再低這麼多（公尺），看得到一點剛走完的地方
+const VIEW_BELOW_BAND := 2.0
+## 換到上一層時，鏡頭每秒追上去的快慢，越大越快
+const CAMERA_CATCH_UP := 3.0
 
 ## 斜手機走的時候，畫面卡一下最多當成這麼久，環才不會自己衝一大段
 const LONGEST_TILT_SECONDS := 1.0 / 30.0
 ## 斜著走過這麼遠就算學會了，之後開局不再播示範
-const LEARNED_METERS := 10
+const LEARNED_METERS := 3
 
 ## false 就是不讀也不寫玩家的紀錄和進度。自動試玩工具會在開始前關掉，真人玩的時候一直是 true。
 var saves_records := true
@@ -29,8 +28,6 @@ var _scenery: StageScenery
 var _sounds: RunSounds
 var _best := BestStore.Record.new()
 var _progress := ProgressStore.Progress.new()
-## 鏡頭跟的是這個位置，不是直接跟環
-var _anchor_y := 0.0
 ## 這一局已經慶祝過破紀錄了
 var _has_cheered := false
 var _is_over := false
@@ -57,7 +54,6 @@ func start_run(run_seed: int) -> void:
 	_rules = RunRules.new(run_seed)
 	_is_over = false
 	_has_cheered = false
-	_anchor_y = _rules.ring.center.y
 	_camera.position.y = _camera_target_y()
 	_scenery.start_run(_record_line_meters())
 	_scenery.add_pieces(_rules.take_fresh_pieces())
@@ -110,7 +106,9 @@ func _build_stage() -> void:
 
 
 func _play(delta: float) -> void:
-	_rules.pass_time(delta)
+	# 切到別的 App 時玩家看不到機關，不能讓它繼續動
+	if get_window().has_focus():
+		_rules.pass_time(delta)
 	var target := _wanted_center(delta)
 	if target != _rules.ring.center:
 		_hud.show_hint(false)
@@ -157,11 +155,10 @@ func _place_ring() -> void:
 
 
 func _follow(delta: float) -> void:
-	var ring_y := _rules.ring.center.y
-	_anchor_y = clampf(_anchor_y, ring_y, ring_y + CAMERA_BACK_SLACK)
 	var catch_up := 1.0 - exp(-CAMERA_CATCH_UP * delta)
 	_camera.position.y = lerpf(_camera.position.y, _camera_target_y(), catch_up)
 	_scenery.follow(_camera.position.y)
+	_scenery.move_hazards(_rules.hazard_seconds)
 	# 規則收掉哪一塊，畫面才收哪一塊。自己另外算的話，往回走會碰到看不見的鐵絲。
 	_scenery.drop_below(_rules.track.pieces[0].top_y)
 
@@ -170,14 +167,15 @@ func _follow(delta: float) -> void:
 func _fit_view() -> void:
 	var view_size := StageLook.view_size(get_viewport().get_visible_rect().size)
 	_camera.size = view_size.y
-	_camera.position.y = _camera_target_y()
+	if _rules != null:
+		_camera.position.y = _camera_target_y()
 	_scenery.fit_view(view_size)
 	_scenery.follow(_camera.position.y)
 
 
-## 鏡頭想去的高度。開局時停在木桌面剛好貼著畫面下緣的地方，環走高了才跟上去。
+## 鏡頭想去的高度。開局那一層連底座一起看，木桌面剛好貼著畫面下緣。
 func _camera_target_y() -> float:
-	return maxf(_anchor_y + CAMERA_LEAD, StageLook.VIEW_BOTTOM_Y + _camera.size * 0.5)
+	return _rules.band_bottom_y() - VIEW_BELOW_BAND + _camera.size * 0.5
 
 
 func _show_numbers() -> void:

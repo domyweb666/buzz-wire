@@ -4,16 +4,18 @@ extends RefCounted
 ## 跟規則無關，只管好不好看。
 ##
 ## 整個場景都是平塗的：沒有燈、沒有即時陰影、沒有後製，顏色直接就是設計稿上的顏色。
-## 顏色和大小照 .vibe/設計稿/洞洞板/，設計稿寬 390 對到這裡的 7.2 公尺。
+## 顏色和大小照 .vibe/設計稿/機關/ 和 洞洞板/，設計稿寬 390 對到這裡的 10.8 公尺。
 
 const WALL_SHADER := preload("res://features/run/pegboard.gdshader")
 const WALL_COLOR := Color("3c6a6f")
-## 1 公尺在畫面上永遠是 100 像素（以 720 寬的畫面來算），視窗變大只會多看到一點
-const PIXELS_PER_METER := 100.0
-## 設計稿的 1 像素是幾公尺
+## 1 公尺在畫面上永遠是這麼多像素（720 寬的畫面看得到 10.8 公尺），視窗變大只會多看到一點
+const PIXELS_PER_METER := 200.0 / 3.0
+## 設計稿的 1 像素在畫面上是幾公尺。底座、孔、木棒、機關這些照設計稿大小畫的用這個。
+const SCREEN_PIXEL := 10.8 / 390.0
+## 鐵絲還沒縮小時的 1 像素。跟著鐵絲一起縮小的東西（圓環、鐵絲的影子）才用這個。
 const DESIGN_PIXEL := 7.2 / 390.0
 ## 開局時畫面下緣在哪個高度。木桌面從這裡往上畫，鐵絲的起點在它上面。
-const VIEW_BOTTOM_Y := -2.2
+const VIEW_BOTTOM_Y := -3.9
 ## 鏡頭離鐵絲的平面多遠，和最遠看到哪裡。鏡頭沒有透視，只要東西不被切掉就好。
 const CAMERA_DISTANCE := 10.0
 const CAMERA_FAR := 20.0
@@ -33,9 +35,17 @@ const LAYER_BRACKET := 1
 const LAYER_RING_BACK := 2
 const LAYER_WIRE := 3
 const LAYER_MARK := 4
-const LAYER_RING_FRONT := 5
-const LAYER_BASE := 6
-const LAYER_SPARKS := 7
+## 「最佳」小標籤的底和字。蓋得住鐵絲，蓋不住環的前半圈。
+const LAYER_TAG := 5
+const LAYER_TAG_TEXT := 6
+const LAYER_RING_FRONT := 7
+const LAYER_BASE := 8
+## 機關整個疊在鐵絲和環上面：影子、軌跡和軌道、會動的、蓋在最外面的零件
+const LAYER_HAZARD_SHADOW := 9
+const LAYER_HAZARD_BACK := 10
+const LAYER_HAZARD := 11
+const LAYER_HAZARD_FRONT := 12
+const LAYER_SPARKS := 13
 
 static var _wall_paint: ShaderMaterial
 

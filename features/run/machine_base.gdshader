@@ -3,10 +3,10 @@ shader_type spatial;
 // 全部用設計稿的座標畫（寬 390，左右正中間是 195，桌面上緣是 734，數字越大越下面）。
 render_mode unshaded, shadows_disabled, depth_draw_never, depth_test_disabled;
 
-// 設計稿的 1 像素是幾公尺
-uniform float design_pixel = 0.0184615;
+// 設計稿的 1 像素在畫面上是幾公尺
+uniform float screen_pixel = 0.0276923;
 // 桌面的上緣在場景裡多高（公尺），設計稿的座標從這裡對過來
-uniform float table_top_y = -0.26;
+uniform float table_top_y = -0.854;
 // 閃電亮多少：0 是平常的深棕色，1 是最亮
 uniform float bolt_power = 0.0;
 
@@ -89,7 +89,7 @@ float bolt_edge(vec2 point) {
 
 void vertex() {
 	vec2 place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xy;
-	spot = vec2(195.0, TABLE_TOP) + vec2(place.x, table_top_y - place.y) / design_pixel;
+	spot = vec2(195.0, TABLE_TOP) + vec2(place.x, table_top_y - place.y) / screen_pixel;
 }
 
 void fragment() {

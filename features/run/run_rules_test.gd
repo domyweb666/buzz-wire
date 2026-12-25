@@ -1,6 +1,6 @@
 extends SceneTree
 ## 一局規則的自動測試：走得過去、碰到就結束、往回走不扣、秒數和比紀錄、環越來越小、滋滋聲的遠近、
-## 分數、走完的造型、驚險閃過、鐵絲留得夠不夠。
+## 分數、走完的造型、驚險閃過、鐵絲留得夠不夠、機關掃到停著的環。
 ## 跑法：godot --headless --path . --script res://features/run/run_rules_test.gd
 
 const RUN_SEED := 3
@@ -8,10 +8,10 @@ const STEP_METERS := 0.03
 ## 手可以抖的空間用掉這幾成：貼邊了但沒碰到（貼近程度大約 0.7）、只有一點點聲音（大約 0.4）
 const BRUSH_USED := 0.82
 const HUM_USED := 0.64
-## 最高的畫面看得到幾公尺、鏡頭在環上方多遠、開局時畫面下緣在哪裡
-const TALLEST_VIEW := 15.6
-const CAMERA_LEAD := 2.1
-const VIEW_BOTTOM_Y := -2.2
+## 最高的手機畫面（像素）
+const TALLEST_SCREEN := Vector2(720.0, 1560.0)
+## 一層迷宮就有 30 到 90 公尺，走這麼遠才遇得到圖案、前面的鐵絲才會收掉
+const FAR_METERS := 600.0
 
 var _failures := 0
 
@@ -30,6 +30,7 @@ func _init() -> void:
 	_test_near_miss_spacing()
 	_test_hit_is_no_near_miss()
 	_test_wire_fills_view()
+	_test_hazard_hits_still_ring()
 	print("run_rules_test：%s" % ("全部通過" if _failures == 0 else "%d 項失敗" % _failures))
 	quit(1 if _failures > 0 else 0)
 
@@ -41,10 +42,17 @@ func _check(is_true: bool, what: String) -> void:
 	printerr("失敗：%s" % what)
 
 
-## 沿著鐵絲正中間走到第 until 公尺。
+## 收掉機關，只測鐵絲和成績時才不會撞到停在路上的。機關過不過得去由 hazard_test.gd 測。
+func _clear_hazards(rules: RunRules) -> void:
+	for piece: Track.Piece in rules.track.pieces:
+		piece.hazards = []
+
+
+## 沿著鐵絲正中間走到第 until 公尺，路上沒有機關。
 func _walk(rules: RunRules, until: float) -> void:
 	while rules.ring.meters < until and not rules.is_over:
 		var before := rules.ring.meters
+		_clear_hazards(rules)
 		rules.drag_to(rules.track.path.point_at(before + STEP_METERS))
 		if rules.ring.meters <= before:
 			_check(false, "走到第 %.2f 公尺卡住了" % before)
@@ -74,10 +82,12 @@ func _test_touching_ends() -> void:
 func _test_going_back_keeps_meters() -> void:
 	var rules := RunRules.new(RUN_SEED)
 	_walk(rules, 10.0)
+	_check(not rules.is_over and rules.whole_meters() == 10, "要先走得到第 10 公尺，才測得到往回走")
 	var furthest := rules.furthest_meters
 	while rules.ring.meters > 8.0 and not rules.is_over:
 		rules.drag_to(rules.track.path.point_at(rules.ring.meters - STEP_METERS))
 	_check(not rules.is_over, "沿著鐵絲往回走不算碰到")
+	_check(rules.ring.meters <= 8.0, "真的有退回去")
 	_check(rules.furthest_meters == furthest, "往回走，成績不會變少")
 
 
@@ -87,7 +97,7 @@ func _test_seconds() -> void:
 	_check(rules.run_seconds == 0.0, "還沒拖之前不算時間")
 	_walk(rules, 1.0)
 	rules.pass_time(100000.0)
-	_check(not rules.is_over, "過再久都不會結束")
+	_check(not rules.is_over, "停在機關掃不到的地方，過再久都不會結束")
 	_check(rules.whole_tenths() == 1000000, "拖了之後開始算時間")
 	rules.drag_to(rules.ring.center + rules.ring.axis * 0.4)
 	rules.pass_time(5.0)
@@ -118,7 +128,7 @@ func _test_ring_shrinks() -> void:
 	var before := INF
 	for meters: float in DifficultyCurve.POINT_METERS:
 		var inner := DifficultyCurve.ring_inner_radius(meters)
-		_check(inner < before, "第 %.0f 公尺的環要比前面小" % meters)
+		_check(inner < before or inner == DifficultyCurve.SMALLEST_RING, "第 %.0f 公尺的環要更小" % meters)
 		_check(inner > WirePath.RADIUS, "第 %.0f 公尺的環還套得下鐵絲" % meters)
 		before = inner
 
@@ -166,8 +176,8 @@ func _test_score() -> void:
 func _test_passed_pieces() -> void:
 	var rules := RunRules.new(RUN_SEED)
 	var twin := Track.new(RUN_SEED)
-	twin.extend_to(200.0)
-	_walk(rules, 100.0)
+	twin.extend_to(100.0)
+	_walk(rules, FAR_METERS)
 	var wanted: Array[StringName] = []
 	var wanted_pictures: Array[StringName] = []
 	var next_end := 0.0
@@ -181,7 +191,7 @@ func _test_passed_pieces() -> void:
 			wanted_pictures.append(piece.kind)
 	_check(rules.track.pieces[0].start_meters > 0.0, "走這麼遠，前面的鐵絲應該收掉了")
 	_check(rules.passed_kinds == wanted, "走完的造型要照順序，收掉的也算，還沒走完的不算")
-	_check(not wanted_pictures.is_empty(), "這個種子 100 公尺內要有圖案才測得到")
+	_check(not wanted_pictures.is_empty(), "走過的路上要有圖案才測得到，沒有就換種子")
 	_check(rules.pictures == wanted_pictures, "圖案只算貓、皇冠、愛心")
 	_walk(rules, next_end - STEP_METERS * 2.0)
 	_check(rules.passed_kinds.size() == wanted.size(), "差一點走完不算")
@@ -248,17 +258,43 @@ func _test_hit_is_no_near_miss() -> void:
 	_check(rules.is_over and rules.hit_kind == wanted, "碰到的造型是環所在的那一塊")
 
 
-## 最高的畫面從頭走到 100 公尺，上緣的鐵絲都接好了，下緣的還沒收掉。
+## 最高的畫面從頭走到 FAR_METERS，鏡頭照遊戲的走法追，上緣的鐵絲都接好了，下緣的還沒收掉。
 func _test_wire_fills_view() -> void:
 	var rules := RunRules.new(RUN_SEED)
-	var half_view := TALLEST_VIEW * 0.5
-	var highest_y := rules.ring.center.y
-	while rules.ring.meters < 100.0 and not rules.is_over:
-		_walk(rules, rules.ring.meters + 0.5)
-		highest_y = maxf(highest_y, rules.ring.center.y)
-		# 鏡頭最高跟到走過最高的地方，最低就在環上方
-		var highest_camera := maxf(highest_y + CAMERA_LEAD, VIEW_BOTTOM_Y + half_view)
-		_check(rules.track.top_y() >= highest_camera + half_view, "畫面上緣的鐵絲還沒接")
-		var lowest_edge := rules.ring.center.y + CAMERA_LEAD - half_view
+	var view_height := StageLook.view_size(TALLEST_SCREEN).y
+	var view_bottom := rules.band_bottom_y() - Game.VIEW_BELOW_BAND
+	_check(is_equal_approx(view_bottom, StageLook.VIEW_BOTTOM_Y), "開局的畫面下緣要剛好貼著木桌面")
+	# 走最快的時候鏡頭落後最多，下緣看得到最低的地方
+	var catch_up := 1.0 - exp(-Game.CAMERA_CATCH_UP * STEP_METERS / TiltSteer.TOP_SPEED)
+	while rules.ring.meters < FAR_METERS and not rules.is_over:
+		_walk(rules, rules.ring.meters + STEP_METERS)
+		view_bottom = lerpf(view_bottom, rules.band_bottom_y() - Game.VIEW_BELOW_BAND, catch_up)
+		_check(rules.track.top_y() >= view_bottom + view_height, "畫面上緣的鐵絲還沒接")
 		var first := rules.track.pieces[0]
-		_check(first.start_meters == 0.0 or first.points[0].y <= lowest_edge, "畫面下緣的鐵絲收掉了")
+		_check(first.start_meters == 0.0 or first.bottom_y <= view_bottom, "畫面下緣的鐵絲收掉了")
+
+
+## 環停著不動，滾輪從最右邊盪過來：碰到前不結束，碰到就結束。卡一下跳過半輪也不能穿過去。
+func _test_hazard_hits_still_ring() -> void:
+	var wheel := Hazard.new()
+	wheel.reach = HazardPlan.WHEEL_ARM
+	wheel.spread = HazardPlan.WHEEL_SWING
+	wheel.spot = Vector2(Track.START.x, Track.START.y + wheel.reach)
+	wheel.period = 4.0
+	wheel.phase = 0.25
+	var half_turn := wheel.period * 0.5
+	for frame_seconds: float in [1.0 / 60.0, half_turn]:
+		var rules := RunRules.new(RUN_SEED)
+		_clear_hazards(rules)
+		rules.track.pieces[0].hazards = [wheel]
+		var rim := HazardTouch.rim(Track.START, rules.ring.axis, rules.inner_radius())
+		_check(HazardTouch.gap(wheel, rim, half_turn) > 0.5, "過了半輪滾輪已經離開環")
+		while not rules.is_over and rules.hazard_seconds < half_turn:
+			var gap_now := HazardTouch.gap(wheel, rim, rules.hazard_seconds)
+			_check(gap_now >= 0.0, "滾輪已經碰到環，這一局卻還沒結束")
+			rules.pass_time(frame_seconds)
+		_check(rules.is_over and rules.hit_kind == Hazard.WHEEL, "停著被掃到會結束，原因是滾輪")
+		var stopped_at := rules.hazard_seconds
+		_check(HazardTouch.gap(wheel, rim, stopped_at) < 0.0, "滾輪還沒碰到環就結束了")
+		rules.pass_time(1.0)
+		_check(rules.hazard_seconds == stopped_at, "結束之後機關停住")

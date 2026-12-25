@@ -26,7 +26,7 @@ OUT = ROOT / "features/hud/noto_sans_tc_bold_subset.otf"
 ASCENT = 1.0757
 DESCENT = 0.2544
 SCAN_DIRS = ["features"]
-DEV_ONLY = ("smoke", "sim_player", "survival_run")
+DEV_ONLY = ("smoke", "sim_", "survival_run", "push_rows_tool", "passage_check", "ad_smoke", "lesson_smoke")
 SCAN_SUFFIXES = {".gd", ".tscn", ".tres"}
 # （起, 迄）都含
 RANGES = [

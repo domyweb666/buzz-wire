@@ -77,15 +77,15 @@ func _test_kinds() -> void:
 
 func _test_all_kinds() -> void:
 	var progress := ProgressStore.Progress.new()
-	progress.kinds = PieceCatalog.KINDS.slice(0, 8)
+	progress.kinds = PieceCatalog.KINDS.slice(0, 7)
 	var rules := _run_to(5.0)
-	rules.passed_kinds = [PieceCatalog.KINDS[8], PieceCatalog.WAVES]
+	rules.passed_kinds = [PieceCatalog.KINDS[7], PieceCatalog.COMB]
 	var result := Achievements.finish_run(rules, progress, 0)
-	_check(not result.got.has(&"all"), "九種還不能拿到")
-	_check(progress.kinds.size() == 9, "重複的造型不多算")
-	rules.passed_kinds = [PieceCatalog.KINDS[9]]
+	_check(not result.got.has(&"all"), "八種還不能拿到")
+	_check(progress.kinds.size() == 8, "重複的造型不多算")
+	rules.passed_kinds = [PieceCatalog.KINDS[8]]
 	result = Achievements.finish_run(rules, progress, 0)
-	_check(result.got.has(&"all"), "跨局湊滿十種就拿到")
+	_check(result.got.has(&"all"), "跨局湊滿九種就拿到")
 
 
 func _test_one_run_feats() -> void:
@@ -153,20 +153,20 @@ func _test_result() -> void:
 	var progress := ProgressStore.Progress.new()
 	var rules := _run_to(12.5)
 	rules.run_seconds = 20.05
-	rules.passed_kinds = [PieceCatalog.WAVES, PieceCatalog.CAT]
+	rules.passed_kinds = [PieceCatalog.COMB, PieceCatalog.CAT]
 	rules.pictures = [PieceCatalog.CAT]
 	rules.near_misses = 2
-	rules.hit_kind = PieceCatalog.SAW
+	rules.hit_kind = PieceCatalog.SNAKE
 	var result := Achievements.finish_run(rules, progress, 0)
 	_check(result.meters == 12 and result.tenths == 200, "公尺和秒數")
 	_check(result.score == 190 and result.old_best_score == 0, "分數和原本的紀錄")
 	_check(result.is_record and result.is_saved, "第一局有分數就是紀錄")
 	_check(result.pictures == [PieceCatalog.CAT] and result.near_misses == 2, "圖案和驚險")
-	_check(result.hit_kind == PieceCatalog.SAW, "在哪裡碰到")
+	_check(result.hit_kind == PieceCatalog.SNAKE, "在哪裡碰到")
 	_check(result.got == [&"10", &"cat"] and result.got_total == 2, "新拿到的照成就頁的順序")
 	_check(progress.best_score == 190, "新紀錄要記到進度裡")
 	_check(progress.runs == 1 and progress.total_meters == 12, "局數和總公尺要加上去")
-	_check(progress.kinds == [PieceCatalog.WAVES, PieceCatalog.CAT], "走過的造型要記下來")
+	_check(progress.kinds == [PieceCatalog.COMB, PieceCatalog.CAT], "走過的造型要記下來")
 	result = Achievements.finish_run(rules, progress, 12)
 	_check(not result.is_record and result.old_best_score == 190, "一樣分數不算破")
 	_check(not Achievements.finish_run(_run_to(3.0), progress, 12).is_record, "比較低不算破")

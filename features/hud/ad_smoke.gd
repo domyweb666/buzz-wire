@@ -224,7 +224,8 @@ func _send_drag(move: Vector2) -> void:
 
 
 func _send(event: InputEvent) -> void:
-	Input.parse_input_event(event)
+	# 視窗可能比 720 寬小，手指的位置要換算成視窗上的像素
+	Input.parse_input_event(event.xformed_by(root.get_final_transform()))
 	Input.flush_buffered_events()
 
 

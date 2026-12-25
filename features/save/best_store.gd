@@ -3,9 +3,10 @@ extends RefCounted
 ## 本機的最佳紀錄：走到最遠第幾公尺、那一局用了多久。讀和寫都在這個檔案。
 ##
 ## 存檔是純文字，兩行：best_meters=123、best_tenths=456（十分之一秒）。看不懂的行一律跳過。
-## 舊版的紀錄在別的檔案（三關版 user://best.cfg、撿光點版 user://best_endless.cfg），這裡不讀、不寫、不刪。
+## 舊版的紀錄在別的檔案（三關版 user://best.cfg、撿光點版 user://best_endless.cfg、
+## 迷宮之前的 user://best_meters.cfg），這裡不讀、不寫、不刪。迷宮難很多，紀錄從頭算。
 
-const SAVE_PATH := "user://best_meters.cfg"
+const SAVE_PATH := "user://best_maze.cfg"
 const METERS_PREFIX := "best_meters="
 const TENTHS_PREFIX := "best_tenths="
 ## 還沒有紀錄

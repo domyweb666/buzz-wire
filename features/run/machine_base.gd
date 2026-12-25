@@ -5,8 +5,9 @@ extends Node3D
 ## 純裝飾，不參與判定。
 
 const SHADER := preload("res://features/run/machine_base.gdshader")
-## 桌面的上緣在哪個高度（公尺）。比設計稿低 5 像素：開局時環就套在鐵絲的頭上，要留位置給它。
-const TABLE_TOP_Y := StageLook.VIEW_BOTTOM_Y + 105.0 * StageLook.DESIGN_PIXEL
+## 桌面的上緣在哪個高度（公尺），照設計稿離畫面下緣 110 像素。黃銅套管的頂端再高 66 像素，
+## 剛好在鐵絲的頭下面一點，開局時套在那裡的環才不會壓到它。
+const TABLE_TOP_Y := StageLook.VIEW_BOTTOM_Y + 110.0 * StageLook.SCREEN_PIXEL
 ## 從鐵絲的頭往下接到黃銅套管裡的那一小截有多長。環走不到那裡，只是畫起來接得上。
 const STUB_LENGTH := 0.35
 ## 板子從畫面下緣再往下一點，一路蓋到黃銅套管的頂端
@@ -24,6 +25,7 @@ var _step_left := 0.0
 
 func _ready() -> void:
 	_paint = StageLook.new_paint(SHADER, StageLook.LAYER_BASE)
+	_paint.set_shader_parameter("screen_pixel", StageLook.SCREEN_PIXEL)
 	_paint.set_shader_parameter("table_top_y", TABLE_TOP_Y)
 	var bottom_y := StageLook.VIEW_BOTTOM_Y - BOTTOM_SPARE
 	var area := Rect2(

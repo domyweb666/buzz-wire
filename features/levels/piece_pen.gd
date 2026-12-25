@@ -1,6 +1,6 @@
 class_name PiecePen
 extends RefCounted
-## 畫一塊造型用的筆：一個一個記下轉折點，最後把圓角縮到放得下，交給 LevelShape。
+## 畫一塊鐵絲用的筆：一個一個記下轉折點，最後把圓角縮到放得下，交給 LevelShape。
 ##
 ## 轉折點的格式見 LevelShape：x、y 是位置，z 是圓角半徑。
 
@@ -10,22 +10,13 @@ const STRAIGHT_ANGLE := 0.001
 var _corners := PackedVector3Array()
 
 
-func _init(start_y: float) -> void:
-	_corners.append(Vector3(0.0, start_y, 0.0))
-
-
-func to(across: float, height: float, radius: float) -> void:
-	_corners.append(Vector3(across, height, radius))
-
-
-func last_height() -> float:
-	return _corners[_corners.size() - 1].y
-
-
-## 上下翻過來：第 height 公尺的線當鏡子兩邊的總高。
-func flip(height: float) -> void:
-	for index: int in range(_corners.size()):
-		_corners[index].y = height - _corners[index].y
+## 跟上一點同一個位置的不記，不然會有一段長度是零。
+func to(corner: Vector3) -> void:
+	if not _corners.is_empty():
+		var last := _corners[_corners.size() - 1]
+		if Vector2(last.x, last.y).is_equal_approx(Vector2(corner.x, corner.y)):
+			return
+	_corners.append(corner)
 
 
 ## 圓角太大、那段直線放不下的，兩頭按比例一起縮小。

@@ -3,7 +3,7 @@ extends SceneTree
 ## 跑法：godot --headless --path . --script res://features/run/survival_run.gd --
 ##       <檔位> <起始種子> <幾局> <上限秒數>
 ##
-## 每行：run 檔位 種子 存活秒數 公尺 結局（touched、alive）
+## 每行：run 檔位 種子 存活秒數 公尺 結局（alive，或碰到什麼：造型的名字是鐵絲，wheel、pusher、gate 是機關）
 ## 最後一行：cost 檔位 格數 規則平均每格毫秒 最慢一格毫秒
 
 const FRAMES_PER_SECOND := 60
@@ -42,12 +42,14 @@ func _play(profile: StringName, run_seed: int, cap_frames: int) -> void:
 	while frames < cap_frames and not rules.is_over:
 		var target := player.next_target(rules, delta)
 		var before := Time.get_ticks_usec()
+		# 跟遊戲一樣先推進時間，不然機關會停在原地不動
+		rules.pass_time(delta)
 		rules.drag_to(target)
 		var spent := Time.get_ticks_usec() - before
 		_rules_usec += spent
 		_slowest_usec = maxi(_slowest_usec, spent)
 		frames += 1
 	_frames += frames
-	var ending := "touched" if rules.is_over else "alive"
+	var ending := String(rules.hit_kind) if rules.is_over else "alive"
 	var seconds := float(frames) / FRAMES_PER_SECOND
 	print("run %s %d %.3f %.1f %s" % [profile, run_seed, seconds, rules.furthest_meters, ending])

@@ -82,15 +82,15 @@ func _check_press_and_release() -> void:
 	_expect(_lesson.visible, "還沒走就放開，要再播一次")
 
 
-## 走不到 10 公尺就結束，下一局還要播；走過了就不再播。
+## 走不到 LEARNED_METERS 就結束，下一局還要播；走過了就不再播。
 func _check_learned() -> void:
-	await _play_until(3.0)
+	await _play_until(float(Game.LEARNED_METERS) - 1.0)
 	_expect(not _lesson.visible, "結束畫面上不能有示範")
 	_game.start_run(RUN_SEED)
-	_expect(_lesson.visible, "沒走滿 10 公尺，下一局還要播")
+	_expect(_lesson.visible, "沒走滿 %d 公尺，下一局還要播" % Game.LEARNED_METERS)
 	await _play_until(float(Game.LEARNED_METERS) + 1.0)
 	_game.start_run(RUN_SEED)
-	_expect(not _lesson.visible, "走過 10 公尺就不再播")
+	_expect(not _lesson.visible, "走過 %d 公尺就不再播" % Game.LEARNED_METERS)
 
 
 ## 直接叫規則走到第幾公尺，再甩出鐵絲讓這一局結束。

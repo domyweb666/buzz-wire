@@ -15,6 +15,8 @@ const STEP_METERS := 0.04
 const END_WITHIN_METERS := 0.02
 ## 環的方向取套著那一點前後各這麼遠的平均走向。越大轉得越平順，但直線接轉角的地方環會越早開始歪。
 const HEADING_HALF_SPAN_METERS := 0.15
+## 環的一端離鐵絲的中心線不到這麼遠就是碰到了
+const END_REACH := RingController.THICKNESS + WirePath.RADIUS
 ## 找「鐵絲從環的哪裡穿過去」時只看最近點前後這麼遠，不會找到旁邊別段
 const THREAD_WINDOW_METERS := 0.3
 
@@ -85,8 +87,8 @@ static func _judge(
 		spot.center, spot.axis, inner_radius, RingController.THICKNESS
 	)
 	for ring_end: Vector3 in ring_ends:
-		if WireCollision.ring_end_touches_wire(
-			path.points(), ring_end, RingController.THICKNESS, WirePath.RADIUS
+		if WireCollision.ring_end_touches_segments(
+			path.points(), path.segments_near(ring_end, END_REACH), ring_end, END_REACH
 		):
 			spot.is_touching = true
 			spot.contact = ring_end

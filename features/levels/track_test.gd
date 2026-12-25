@@ -4,15 +4,15 @@ extends SceneTree
 
 const DEFAULT_TRACKS := 40
 ## 每條接到這麼多公尺。模擬的高手也走不到這裡。
-const TRACK_METERS := 700.0
+const TRACK_METERS := 1200.0
 const SAMPLE_METERS := 0.04
 ## 環套在鐵絲正中間走，兩端離鐵絲的任何一段，至少要有洞本身空隙的這麼多成。
 ## 用比例不用公尺：環越來越小，洞的空隙也越來越小。急彎的內側本來就會少一點，再低就是被旁邊那一段擠到了。
 const ROOM_SHARE := 0.75
-## 一塊的旁邊頂多是前後各一塊，檢查時只看這個範圍的鐵絲
-const NEIGHBOR_METERS := 25.0
+## 找附近的鐵絲看這麼遠，比這還遠就不用管擠不擠
+const NEIGHBOR_METERS := 0.8
 ## 鐵絲離左右正中間最遠可以到這裡
-const EDGE_X := 2.3
+const EDGE_X := 4.7
 
 var _failures := 0
 var _tightest: Dictionary[StringName, float] = {}
@@ -27,6 +27,7 @@ func _init() -> void:
 	_test_dropping_keeps_meters()
 	for track_seed: int in range(tracks):
 		_test_track(track_seed)
+	_test_all_kinds()
 	for kind: StringName in _counts:
 		print(
 			(
@@ -60,22 +61,25 @@ func _test_same_seed_same_wire() -> void:
 
 
 func _test_dropping_keeps_meters() -> void:
-	var track := _grown(3, 80.0)
-	var spot := track.path.point_at(70.0)
+	var track := _grown(3, 280.0)
+	var spot := track.path.point_at(270.0)
 	var end_meters := track.path.end_meters()
-	_check(track.drop_below(spot.y - 5.0) > 0, "下面的鐵絲收得掉")
-	_check(track.path.point_at(70.0).is_equal_approx(spot), "收掉之後公尺數不能變")
+	_check(track.drop_below(spot.y - 0.5) > 0, "下面的鐵絲收得掉")
+	_check(track.path.point_at(270.0).is_equal_approx(spot), "收掉之後公尺數不能變")
 	_check(is_equal_approx(track.path.end_meters(), end_meters), "收掉之後尾端不能變")
 	_check(track.path.start_meters() <= track.pieces[0].start_meters, "留著的那幾塊要完整")
 
 
+## 每一種造型都要抽得到，不然「全部走過」的成就拿不到。
+func _test_all_kinds() -> void:
+	for kind: StringName in PieceCatalog.KINDS:
+		_check(_counts.has(kind), "%s 一次都沒出現" % kind)
+
+
 func _test_track(track_seed: int) -> void:
 	var track := _grown(track_seed, TRACK_METERS)
-	var before: StringName = &""
 	for index: int in range(1, track.pieces.size()):
 		var piece := track.pieces[index]
-		_check(piece.kind != before, "種子 %d 連續兩塊都是 %s" % [track_seed, piece.kind])
-		before = piece.kind
 		var length := piece.end_meters - piece.start_meters
 		_counts[piece.kind] = _counts.get(piece.kind, 0) + 1
 		_lengths[piece.kind] = _lengths.get(piece.kind, 0.0) + length
@@ -87,12 +91,7 @@ func _test_piece(track: Track, piece: Track.Piece, track_seed: int) -> void:
 		if absf(point.x) > EDGE_X:
 			_check(false, "種子 %d 的 %s 跑出左右界：%s" % [track_seed, piece.kind, point])
 			break
-	var nearby := WirePath.new()
-	var meters := maxf(piece.start_meters - NEIGHBOR_METERS, 0.0)
-	for other: Track.Piece in track.pieces:
-		if other.end_meters > meters and other.start_meters < piece.end_meters + NEIGHBOR_METERS:
-			nearby.append_points(other.points)
-	meters = piece.start_meters
+	var meters := piece.start_meters
 	var smallest := INF
 	var inner_radius := DifficultyCurve.ring_inner_radius(piece.start_meters)
 	while meters < piece.end_meters:
@@ -103,7 +102,7 @@ func _test_piece(track: Track, piece: Track.Piece, track_seed: int) -> void:
 			RingController.THICKNESS
 		)
 		for ring_end: Vector3 in ring_ends:
-			var gap := WireCollision.distance_to_wire(nearby.points(), ring_end)
+			var gap := _distance_near(track.path, ring_end)
 			smallest = minf(smallest, gap - RingController.THICKNESS - WirePath.RADIUS)
 		meters += SAMPLE_METERS
 	var share := smallest / (inner_radius - WirePath.RADIUS)
@@ -112,3 +111,12 @@ func _test_piece(track: Track, piece: Track.Piece, track_seed: int) -> void:
 		share >= ROOM_SHARE,
 		"種子 %d 第 %.0f 公尺的 %s 只有洞的 %.2f 倍" % [track_seed, piece.start_meters, piece.kind, share]
 	)
+
+
+static func _distance_near(path: WirePath, probe: Vector3) -> float:
+	var points := path.points()
+	var closest := NEIGHBOR_METERS
+	for index: int in path.segments_near(probe, NEIGHBOR_METERS):
+		var away := WireCollision.distance_to_segment(probe, points[index], points[index + 1])
+		closest = minf(closest, away)
+	return closest

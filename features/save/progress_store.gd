@@ -4,10 +4,12 @@ extends RefCounted
 ##
 ## 存檔是純文字，一行一個「名字=整數」，成就是 got_<id>=1，造型是 kind_<名字>=1，
 ## 學會斜手機是 learned_tilt=1。
-## 看不懂的行一律跳過。最佳公尺在 BestStore 的 user://best_meters.cfg，這裡不碰。
+## 看不懂的行一律跳過。最佳公尺在 BestStore，這裡不碰。
+## 改成迷宮之後最佳分數從頭算，名字換成 best_maze_score，原本的 best_score 只留著不用。
 
 const SAVE_PATH := "user://progress.cfg"
-const SCORE_PREFIX := "best_score="
+const SCORE_PREFIX := "best_maze_score="
+const OLD_SCORE_PREFIX := "best_score="
 const RUNS_PREFIX := "runs="
 const TOTAL_METERS_PREFIX := "total_meters="
 const GOT_PREFIX := "got_"
@@ -27,6 +29,8 @@ const LARGEST_FILE_BYTES := 4096
 class Progress:
 	extends RefCounted
 	var best_score: int = 0
+	## 迷宮之前的最佳分數。遊戲裡用不到，存檔時原樣寫回去，才不會弄丟。
+	var old_score: int = 0
 	var runs: int = 0
 	var total_meters: int = 0
 	## 拿到的成就 id
@@ -57,6 +61,7 @@ static func load_progress() -> Progress:
 static func parse_progress(text: String) -> Progress:
 	var progress := Progress.new()
 	progress.best_score = _read_number(text, SCORE_PREFIX, HIGHEST_BELIEVABLE_SCORE)
+	progress.old_score = _read_number(text, OLD_SCORE_PREFIX, HIGHEST_BELIEVABLE_SCORE)
 	progress.runs = _read_number(text, RUNS_PREFIX, HIGHEST_BELIEVABLE_RUNS)
 	progress.total_meters = _read_number(text, TOTAL_METERS_PREFIX, HIGHEST_BELIEVABLE_TOTAL_METERS)
 	progress.got = _read_marks(text, GOT_PREFIX, _achievement_ids())
@@ -102,6 +107,8 @@ static func save_progress(progress: Progress) -> bool:
 static func progress_text(progress: Progress) -> String:
 	var lines := PackedStringArray()
 	lines.append("%s%d" % [SCORE_PREFIX, progress.best_score])
+	if progress.old_score > 0:
+		lines.append("%s%d" % [OLD_SCORE_PREFIX, progress.old_score])
 	lines.append("%s%d" % [RUNS_PREFIX, progress.runs])
 	lines.append("%s%d" % [TOTAL_METERS_PREFIX, progress.total_meters])
 	for id: StringName in progress.got:

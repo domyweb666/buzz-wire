@@ -9,7 +9,7 @@ const WIRE_SHADER := preload("res://features/wire/copper_wire.gdshader")
 ## 鐵絲那條帶子的一半寬：鐵絲加描邊，再留一點給變淡的邊緣
 const WIRE_HALF_WIDTH := WirePath.RADIUS + 0.035
 ## 孔的間隔。跟 pegboard.gdshader 的 PEG_GAP 一樣。
-const PEG_GAP := 0.72
+const PEG_GAP := 1.08
 ## 牆的板子每一邊比畫面多出這麼多，邊緣才不會露出來
 const WALL_SPARE := 0.5
 ## 還沒有紀錄，不畫破紀錄線
@@ -23,6 +23,7 @@ class Stretch:
 	extends RefCounted
 	var holder: Node3D
 	var top_y: float = 0.0
+	var hazards: Array[HazardLook] = []
 
 
 ## 還沒做的一件小事。一塊鐵絲拆成好幾件，一格做一件，接新的一塊才不會卡。
@@ -101,10 +102,13 @@ func add_pieces(pieces: Array[Track.Piece]) -> void:
 		# 走一次 WirePath 把重複的點濾掉，跟判定用的一樣；重複的點沒有方向，帶子會裂開
 		var path := WirePath.new()
 		path.append_points(piece.points)
-		var bottom_y := piece.points[0].y
+		# 同一層的零件一起進畫面，環可能從上面走進去，所以不能只看頭在哪裡
+		var bottom_y := piece.bottom_y
 		_add_chore(bottom_y, _add_wire.bind(stretch.holder, path))
 		_add_chore(bottom_y, _add_shadow.bind(stretch.holder, path))
 		_add_chore(bottom_y, _add_supports.bind(stretch.holder, path))
+		if not piece.hazards.is_empty():
+			_add_chore(bottom_y, _add_hazards.bind(stretch, piece.hazards))
 		if piece.start_meters <= _record_meters and _record_meters < piece.end_meters:
 			var mark_meters := _record_meters - piece.start_meters
 			_add_chore(bottom_y, _add_record_mark.bind(stretch.holder, path, mark_meters))
@@ -127,6 +131,13 @@ func follow(camera_y: float) -> void:
 	paint.set_shader_parameter("scroll", fposmod(camera_y, PEG_GAP))
 	paint.set_shader_parameter("table_rise", MachineBase.TABLE_TOP_Y - camera_y)
 	_finish_visible_chores()
+
+
+## 每一格叫，機關都擺到第 seconds 秒的樣子。
+func move_hazards(seconds: float) -> void:
+	for stretch: Stretch in _stretches:
+		for look: HazardLook in stretch.hazards:
+			look.show_at(seconds)
 
 
 ## 碰到的時候叫。火花爆在環碰到鐵絲的那一點。
@@ -176,6 +187,13 @@ func _add_shadow(holder: Node3D, path: WirePath) -> void:
 
 func _add_supports(holder: Node3D, path: WirePath) -> void:
 	holder.add_child(WireBrackets.build(path, _bracket_paint))
+
+
+func _add_hazards(stretch: Stretch, hazards: Array[Hazard]) -> void:
+	for hazard: Hazard in hazards:
+		var look := HazardLook.new(hazard)
+		stretch.holder.add_child(look)
+		stretch.hazards.append(look)
 
 
 func _add_record_mark(holder: Node3D, path: WirePath, mark_meters: float) -> void:

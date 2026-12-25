@@ -4,21 +4,27 @@ extends RefCounted
 
 const NOT_SAVED := "沒有存成功，關掉就會不見"
 const KIND_NAMES: Dictionary[StringName, String] = {
-	PieceCatalog.WAVES: "波浪",
-	PieceCatalog.STAIRS: "階梯",
-	PieceCatalog.SAW: "鋸齒",
 	PieceCatalog.COMB: "梳子",
-	PieceCatalog.CAT: "貓",
 	PieceCatalog.SNAKE: "蛇",
+	PieceCatalog.TANGLE: "亂折",
+	PieceCatalog.BOX: "回字",
+	PieceCatalog.CAT: "貓",
 	PieceCatalog.CROWN: "皇冠",
 	PieceCatalog.HEART: "愛心",
 	PieceCatalog.SPIRAL: "螺旋",
 	PieceCatalog.BIG_SPIRAL: "大螺旋",
 }
+const HAZARD_NAMES: Dictionary[StringName, String] = {
+	Hazard.WHEEL: "滾輪",
+	Hazard.PUSHER: "推桿",
+	Hazard.GATE: "撥片",
+}
 
 
-## 在哪個造型碰到的。
+## 在哪個造型碰到的，或是被哪個機關撞到。
 static func hit_line(kind: StringName) -> String:
+	if HAZARD_NAMES.has(kind):
+		return "被%s撞到了" % HAZARD_NAMES[kind]
 	if not KIND_NAMES.has(kind):
 		return "剛出發就碰到了"
 	return "在%s碰到了" % KIND_NAMES[kind]

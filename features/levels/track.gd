@@ -1,17 +1,15 @@
 class_name Track
 extends RefCounted
-## 一路往上接下去的鐵絲。前面不夠長就再抽一塊接上，下面離開畫面的收掉。
+## 一路往上疊的迷宮，從頭到尾是同一條鐵絲。前面不夠高就再抽一層疊上去，下面離開畫面的收掉。
 ##
-## 抽什麼只看亂數種子和這一塊在第幾公尺，不看玩家玩得怎樣。同一個種子永遠是同一條鐵絲。
+## 抽什麼只看亂數種子和這一層在第幾公尺，不看玩家玩得怎樣。同一個種子永遠是同一條鐵絲、同一批機關。
 
 ## 起點。左右的正中間是 x = 0。
 const START := Vector3(0.0, 1.2, 0.0)
-## 開頭這麼長是直的，讓環有地方套
-const FIRST_RUN_METERS := 0.8
-## 最近出現過的這麼多種不會再抽到
-const REMEMBER_KINDS := 2
-## 剛解鎖的造型抽到的機會是其他的這麼多倍，新東西才看得到
-const NEWEST_WEIGHT := 2.0
+## 開頭這麼長是直的，讓環有地方套，接著橫著走到最旁邊，再進第一層
+const FIRST_RUN_METERS := 0.95
+## 開局那一層連起點的底座一起看，所以算是從這個高度開始
+const FIRST_BAND_BOTTOM := -1.9
 
 
 class Piece:
@@ -21,7 +19,11 @@ class Piece:
 	var points: PackedVector3Array = PackedVector3Array()
 	var start_meters: float = 0.0
 	var end_meters: float = 0.0
+	## 這一塊所在的那一層的下緣和上緣。同一層的零件一起出現、一起收掉。
+	var bottom_y: float = 0.0
 	var top_y: float = 0.0
+	## 疊在這一層上面的機關，掛在這一層的第一塊
+	var hazards: Array[Hazard] = []
 
 
 ## 判定和畫面都讀這一條
@@ -29,13 +31,26 @@ var path := WirePath.new()
 var pieces: Array[Piece] = []
 
 var _rng := RandomNumberGenerator.new()
-var _recent_kinds: Array[StringName] = []
+var _last_layout: StringName = &""
+## 下一層的第 0 列在哪個高度、要不要左右翻面
+var _next_row_y := 0.0
+var _is_mirrored := false
 
 
 func _init(track_seed: int) -> void:
 	_rng.seed = track_seed
-	var run_end := START + Vector3.UP * FIRST_RUN_METERS
-	_add_piece(&"start", PackedVector3Array([START, run_end]))
+	_is_mirrored = _rng.randf() < 0.5
+	var turn_y := START.y + FIRST_RUN_METERS
+	_next_row_y = turn_y + MazeModules.CELL
+	var side_x := _world(Vector3.ZERO).x
+	var radius := MazeModules.TURN * MazeModules.CELL
+	var pen := PiecePen.new()
+	pen.to(START)
+	pen.to(Vector3(START.x, turn_y, radius))
+	pen.to(Vector3(side_x, turn_y, radius))
+	pen.to(Vector3(side_x, _next_row_y - MazeModules.CELL * 0.5, 0.0))
+	_add_piece(&"start", LevelShape.build(pen.fitted_corners()), FIRST_BAND_BOTTOM, _next_row_y)
+	_add_band(MazeBand.first(), FIRST_BAND_BOTTOM)
 
 
 func top_y() -> float:
@@ -46,7 +61,8 @@ func top_y() -> float:
 func extend_to(height: float) -> Array[Piece]:
 	var added: Array[Piece] = []
 	while top_y() < height:
-		added.append(_grow())
+		var band := MazeBand.pick(_rng, _last_layout, path.end_meters())
+		added.append_array(_add_band(band, _next_row_y))
 	return added
 
 
@@ -61,54 +77,83 @@ func drop_below(height: float) -> int:
 	return dropped
 
 
-func _grow() -> Piece:
-	var last := pieces[pieces.size() - 1]
-	var joint := last.points[last.points.size() - 1]
-	var kind := _pick_kind(last.end_meters)
-	var tightness := DifficultyCurve.tightness(last.end_meters)
-	var entry_y := PieceCatalog.MIDDLE - joint.x
-	var points := LevelShape.build(PieceCatalog.build(kind, _rng, tightness, entry_y))
+## 第 meters 公尺是哪一塊。
+func piece_at(meters: float) -> Piece:
+	var found := pieces[0]
+	for piece: Piece in pieces:
+		if piece.start_meters <= meters:
+			found = piece
+	return found
+
+
+func _add_band(band: MazeBand, bottom_y: float) -> Array[Piece]:
+	var added: Array[Piece] = []
+	var top := _next_row_y + float(band.rows - 1) * MazeModules.CELL
+	var hazards := HazardPlan.pick(band, _hazard_meters(), _rng)
+	var joint := path.point_at(path.end_meters())
+	for index: int in range(band.parts.size()):
+		var part := band.parts[index]
+		var leave := _world(part.cells[part.cells.size() - 1]) + Vector3.UP * MazeModules.CELL * 0.5
+		if index + 1 < band.parts.size():
+			leave = _middle(part.cells[part.cells.size() - 1], band.parts[index + 1].cells[0])
+		added.append(_add_part(part, joint, leave, Vector2(bottom_y, top)))
+		joint = leave
+	for hazard: Hazard in hazards:
+		_place_hazard(hazard)
+	added[0].hazards = hazards
+	_last_layout = band.layout
+	_next_row_y = top + MazeModules.CELL
+	_is_mirrored = not _is_mirrored
+	return added
+
+
+## 開局那一層前面還有一小段路，機關照 0 公尺算。
+func _hazard_meters() -> float:
+	return 0.0 if pieces.size() == 1 else path.end_meters()
+
+
+## 頭尾都接在兩格的正中間，那裡一定是直的，兩塊才接得平。
+func _add_part(part: MazeBand.Part, enter: Vector3, leave: Vector3, heights: Vector2) -> Piece:
+	var pen := PiecePen.new()
+	pen.to(Vector3(enter.x, enter.y, 0.0))
+	for cell: Vector3 in part.cells:
+		var corner := _world(cell)
+		pen.to(Vector3(corner.x, corner.y, cell.z * MazeModules.CELL))
+	pen.to(Vector3(leave.x, leave.y, 0.0))
+	var points := LevelShape.build(pen.fitted_corners())
 	if points.is_empty():
-		push_error("Track：%s 做不出來，改接一段直的" % kind)
-		points = PackedVector3Array([Vector3(0.0, entry_y, 0.0), Vector3(1.0, entry_y, 0.0)])
-	for index: int in range(points.size()):
-		points[index] = _turned_up(points[index], joint.y)
-	return _add_piece(kind, points)
+		push_error("Track：%s 做不出來，改接一段直的" % part.kind)
+		points = PackedVector3Array([enter, leave])
+	return _add_piece(part.kind, points, heights.x, heights.y)
 
 
-## 造型是往右畫的，逆時針轉 90 度變成往上，接在 from_y 上面。造型的正中間對到畫面的正中間。
-static func _turned_up(point: Vector3, from_y: float) -> Vector3:
-	return Vector3(PieceCatalog.MIDDLE - point.y, from_y + point.x, 0.0)
-
-
-func _add_piece(kind: StringName, points: PackedVector3Array) -> Piece:
+func _add_piece(kind: StringName, points: PackedVector3Array, bottom_y: float, top: float) -> Piece:
 	var piece := Piece.new()
 	piece.kind = kind
 	piece.points = points
 	piece.start_meters = path.end_meters()
 	path.append_points(points)
 	piece.end_meters = path.end_meters()
-	piece.top_y = points[points.size() - 1].y
+	piece.bottom_y = bottom_y
+	piece.top_y = top
 	pieces.append(piece)
 	return piece
 
 
-func _pick_kind(meters: float) -> StringName:
-	var choices: Array[StringName] = []
-	var weights := PackedFloat32Array()
-	var newest := 0.0
-	for index: int in range(PieceCatalog.KINDS.size()):
-		if PieceCatalog.UNLOCK_METERS[index] <= meters:
-			newest = PieceCatalog.UNLOCK_METERS[index]
-	for index: int in range(PieceCatalog.KINDS.size()):
-		var kind := PieceCatalog.KINDS[index]
-		var unlock := PieceCatalog.UNLOCK_METERS[index]
-		if unlock > meters or _recent_kinds.has(kind):
-			continue
-		choices.append(kind)
-		weights.append(NEWEST_WEIGHT if unlock == newest else 1.0)
-	var picked := choices[_rng.rand_weighted(weights)]
-	_recent_kinds.append(picked)
-	if _recent_kinds.size() > REMEMBER_KINDS:
-		_recent_kinds.remove_at(0)
-	return picked
+## 這一層的格子換成公尺。左右的正中間是第 7 格。
+func _world(cell: Vector3) -> Vector3:
+	var across := (cell.x - float(MazeBand.COLUMNS - 1) * 0.5) * MazeModules.CELL
+	return Vector3(
+		-across if _is_mirrored else across, _next_row_y + cell.y * MazeModules.CELL, 0.0
+	)
+
+
+func _middle(first: Vector3, second: Vector3) -> Vector3:
+	return (_world(first) + _world(second)) * 0.5
+
+
+func _place_hazard(hazard: Hazard) -> void:
+	var placed := _world(Vector3(hazard.spot.x, hazard.spot.y, 0.0))
+	hazard.spot = Vector2(placed.x, placed.y)
+	if _is_mirrored:
+		hazard.side = -hazard.side

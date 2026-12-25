@@ -35,18 +35,21 @@ const NUMBER_TEXTS: Dictionary[StringName, String] = {
 }
 const SHORT_TEXT_PART := 0.733
 const LONG_TEXT_PART := 0.6
-## 造型的徽章，還有用哪個種子抽。種子是看過圖挑的，螺旋要兩頭對稱的才好看。
-const WIRE_SEEDS: Dictionary[StringName, int] = {
-	PieceCatalog.CAT: 1,
-	PieceCatalog.CROWN: 1,
-	PieceCatalog.HEART: 1,
-	PieceCatalog.SPIRAL: 23,
-	PieceCatalog.BIG_SPIRAL: 23,
-}
-## 有圖案的造型前面這幾個轉折點是走進來的路，徽章不畫
-const PICTURE_APPROACH_CORNERS := 3
-## 圖案描完之後，往旁邊那條線多留這麼一小段（公尺），看得出是鐵絲不是封起來的圖
-const PICTURE_TAIL := 0.12
+## 畫成鐵絲的徽章
+const WIRE_IDS: Array[StringName] = [
+	PieceCatalog.CAT,
+	PieceCatalog.CROWN,
+	PieceCatalog.HEART,
+	PieceCatalog.SPIRAL,
+	PieceCatalog.BIG_SPIRAL,
+]
+const WIRE_SEED := 1
+## 螺旋的徽章用幾格的漩渦。遊戲裡大的有 9 和 11 格，縮進圓牌會糊成一團，所以小一號。
+const BADGE_SWIRL := 5
+const BADGE_BIG_SWIRL := 7
+## 有圖案的造型頭兩個、尾兩個轉折點是進來和出去的路，徽章不畫
+const PICTURE_APPROACH_CORNERS := 2
+const PICTURE_LEAVE_CORNERS := 2
 
 const BOLT: Array[Vector2] = [
 	Vector2(1.15, -15.5),
@@ -78,7 +81,7 @@ static func draw_badge(
 		_draw_number(canvas, NUMBER_TEXTS[id], center, radius, ink, font)
 		return
 	var zoom := radius / ART_RADIUS
-	if WIRE_SEEDS.has(id):
+	if WIRE_IDS.has(id):
 		var place := Transform2D(0.0, Vector2(zoom, zoom), 0.0, center)
 		_draw_line(canvas, place * _wire_of(id), ink, WIRE_WIDTH * zoom)
 		return
@@ -113,7 +116,7 @@ static func _draw_symbol(
 			push_error("BadgeArt：沒有這個徽章 %s" % id)
 
 
-## 十種造型都走過：九個點排成一塊。
+## 九種造型都走過：九個點排成一塊。
 static func _draw_dots(canvas: CanvasItem, center: Vector2, zoom: float, ink: Color) -> void:
 	for column: int in range(-1, 2):
 		for row: int in range(-1, 2):
@@ -152,26 +155,31 @@ static func _wire_of(kind: StringName) -> PackedVector2Array:
 	return _wires[kind]
 
 
-## 用遊戲的造型目錄抽一塊，縮進圓牌裡。
+## 用遊戲的造型做一塊，縮進圓牌裡。
 static func _build_wire(kind: StringName) -> PackedVector2Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = WIRE_SEEDS[kind]
-	var corners := PieceCatalog.build(kind, rng, 0.0, PieceCatalog.HIGH)
-	var is_picture := PieceCatalog.UPRIGHT_KINDS.has(kind)
-	if is_picture:
-		# 最後一個轉折點是旁邊那條線的頂端，拿掉就不會往上走
-		corners = corners.slice(PICTURE_APPROACH_CORNERS, corners.size() - 1)
+	var pen := PiecePen.new()
+	for cell: Vector3 in _wire_cells(kind):
+		pen.to(cell)
 	var wire := PackedVector2Array()
-	for point: Vector3 in LevelShape.build(corners):
-		# 造型是往右畫的，跟 Track 一樣轉成往上。畫面的 y 是往下的，所以再反過來。
-		wire.append(Vector2(-point.y, -point.x))
+	for point: Vector3 in LevelShape.build(pen.fitted_corners()):
+		# 畫面的 y 是往下的，所以反過來
+		wire.append(Vector2(point.x, -point.y))
 	if wire.is_empty():
 		push_error("BadgeArt：%s 的圖做不出來" % kind)
 		return wire
-	if is_picture:
-		var last := wire.size() - 1
-		wire[last] = wire[last - 1].move_toward(wire[last], PICTURE_TAIL)
 	return _shrunk(wire)
+
+
+static func _wire_cells(kind: StringName) -> PackedVector3Array:
+	if PieceCatalog.UPRIGHT_KINDS.has(kind):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = WIRE_SEED
+		var cells := MazeModules.picture(kind, rng)
+		return cells.slice(PICTURE_APPROACH_CORNERS, cells.size() - PICTURE_LEAVE_CORNERS)
+	var across := BADGE_BIG_SWIRL if kind == PieceCatalog.BIG_SPIRAL else BADGE_SWIRL
+	var swirl := MazeModules.swirl(across, MazeModules.ROUND_POWER)
+	# 頭尾兩點是方塊的角落，拿掉才是圓的
+	return swirl.slice(1, swirl.size() - 1)
 
 
 static func _shrunk(wire: PackedVector2Array) -> PackedVector2Array:
